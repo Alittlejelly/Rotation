@@ -1,0 +1,39 @@
+<resources>
+    <string name="app_name">果冻横屏</string>
+
+    <string name="accessibility_description">用于把屏幕固定在指定方向。本服务不读取任何屏幕内容，只挂一个不可见的窗口来锁定屏幕方向。</string>
+
+    <string name="instructions">三步装好，之后完全靠快捷设置的磁贴操作：
+
+1. 点「开启无障碍服务」，在系统页面里找到「果冻横屏」并打开。这是锁屏的前提。
+2. 点「添加磁贴」。如果没弹出添加面板，就下拉状态栏 → 编辑（铅笔）→ 把「果冻横屏」拖到磁贴区。
+3. 点「隐藏桌面图标」，桌面上就不再有这个应用。
+
+之后下拉状态栏点一下磁贴，整个平板会固定在它此刻所朝的方向（正横 / 反横 / 正竖 / 反竖）；再点一下恢复原样。</string>
+
+    <string name="enable_accessibility">开启无障碍服务</string>
+    <string name="allow_background">允许后台运行</string>
+    <string name="add_tile">添加磁贴</string>
+    <string name="hide_icon">隐藏桌面图标</string>
+    <string name="icon_hidden">桌面图标已隐藏</string>
+
+    <string name="tip">提示：隐藏图标后想恢复，去「设置 → 应用」里找到「果冻横屏」并启用，或重新安装一次。</string>
+    <string name="tip_hidden">桌面图标已隐藏。磁贴照常可用。</string>
+    <string name="tip_manual_tile">系统没有提供添加入口，请下拉状态栏 → 编辑 → 手动添加「果冻横屏」。</string>
+    <string name="tip_manual_accessibility">系统没有提供直达入口，请到「设置 → 无障碍」里找到「果冻横屏」并打开。</string>
+
+    <string name="status_ready">无障碍服务已开启，可以用了。</string>
+    <string name="status_not_ready">无障碍服务未开启，磁贴现在锁不住屏幕。</string>
+    <string name="already_background">已经在后台白名单里，清理后台不会影响它。</string>
+    <string name="tip_manual_background">系统没有提供该入口，请到「设置 → 应用 → 果冻横屏 → 省电策略」里选择「无限制」。</string>
+
+    <string name="tile_label">果冻横屏</string>
+    <string name="tile_locked">已锁定</string>
+    <string name="tile_idle">自动旋转</string>
+    <string name="tile_need_accessibility">请先开启无障碍</string>
+    <string name="tile_starting">服务启动中，再点一次</string>
+    <string name="tile_unavailable">读不到方向</string>
+
+    <string name="credit_label">方向窗口（TYPE_ACCESSIBILITY_OVERLAY）的实现思路参考自：</string>
+    <string name="credit_project">WuDi-ZhanShen / RotationControler</string>
+</resources>

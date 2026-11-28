@@ -1,0 +1,24 @@
+# Gradle / Android
+*.iml
+.gradle
+.kotlin
+.idea
+/build
+/app/build
+/app/release
+/captures
+.externalNativeBuild
+.cxx
+
+# 本机配置（每台机器路径不同，不要提交）
+local.properties
+
+# 签名密钥与构建产物
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# 临时文件
+*.hprof
+tools/_*.png

@@ -1,0 +1,12 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      不继承 AppCompat / Material，直接用平台主题：
+      磁贴服务和设置页都不需要 Material 组件，少一个依赖就少一份体积。
+    -->
+    <style name="Theme.JellyRotation" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:colorAccent">#2E6BE6</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+    </style>
+</resources>
