@@ -54,6 +54,8 @@ fun OverlayDropdownPopup(
     collapseOnSelection: Boolean = true,
     liquidGlassBackdrop: GlassBackdrop? = null,
     onFractionProgress: ((Float) -> Unit)? = null,
+    /** 预见式返回手势进度：0 = 未在滑，1 = 完全拉回触发区 */
+    onBackProgress: ((Float) -> Unit)? = null,
     collapseSize: IntSize? = null,
     collapseExtra: DpSize = DpSize.Zero,
     collapseContent: (@Composable () -> Unit)? = null,
@@ -75,6 +77,7 @@ fun OverlayDropdownPopup(
         collapseOnSelection = collapseOnSelection,
         liquidGlassBackdrop = liquidGlassBackdrop,
         onFractionProgress = onFractionProgress,
+        onBackProgress = onBackProgress,
         collapseSize = collapseSize,
         collapseExtra = collapseExtra,
         collapseContent = collapseContent,
@@ -99,6 +102,8 @@ fun OverlayDropdownPopup(
     collapseOnSelection: Boolean = entries.size <= 1,
     liquidGlassBackdrop: GlassBackdrop? = null,
     onFractionProgress: ((Float) -> Unit)? = null,
+    /** 预见式返回手势进度：0 = 未在滑，1 = 完全拉回触发区 */
+    onBackProgress: ((Float) -> Unit)? = null,
     collapseSize: IntSize? = null,
     collapseExtra: DpSize = DpSize.Zero,
     collapseContent: (@Composable () -> Unit)? = null,
@@ -130,6 +135,7 @@ fun OverlayDropdownPopup(
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
         onFractionProgress = onFractionProgress,
+        onBackProgress = onBackProgress,
         collapseSize = collapseSize,
         collapseExtra = collapseExtra,
         collapseContent = collapseContent,

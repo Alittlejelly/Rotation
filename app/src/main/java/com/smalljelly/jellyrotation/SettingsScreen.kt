@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -24,20 +25,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,12 +56,14 @@ import com.haooz.nexioui.dropdown.DropdownPanelDragSelectState
 import com.haooz.nexioui.dropdown.OverlayDropdownPopup
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.haooz.nexioui.overlaydialog.NexioPopupHost
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
+import kotlin.math.roundToInt
 
 /** 设置页要显示的全部状态。由 MainActivity 在 onResume 与每次操作后重算。 */
 data class SettingsState(
@@ -84,6 +92,18 @@ sealed interface SettingsAction {
 }
 
 /**
+ * 锚点画在弹层**之上**用的中转。
+ *
+ * 下拉面板由 Scaffold 的 `popupHost` 槽绘制，那一层永远盖在页面内容上，
+ * 所以画在行里的锚点一定会被面板压住。这里把锚点的内容与窗口位置提到页面级，
+ * 由 `popupHost` 在 [NexioPopupHost] 之后再画一遍 —— 面板就在锚点下层了。
+ */
+private class AnchorOverlay {
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+    var offset by mutableStateOf(IntOffset.Zero)
+}
+
+/**
  * 设置页，组件全部来自 NexioUI：
  * 折叠顶栏 [CollapsibleTopAppBar]、[Card]、[BasicComponent]、[SmallTitle]、[Switch]。
  */
@@ -92,11 +112,22 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
     val topBarState = rememberNexioTopBarState()
     val backdrop = rememberLayerBackdrop()
     val colors = NexioTheme.colorScheme
+    val anchorOverlay = remember { AnchorOverlay() }
 
     Scaffold(
         containerColor = colors.background,
         // 顶栏盖在内容上（渐进模糊需要内容从屏幕顶端铺到底）
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+        // 弹层宿主：先画面板，再把锚点画在它上面（顺序即层级）
+        popupHost = {
+            Box(Modifier.fillMaxSize()) {
+                NexioPopupHost()
+                val content = anchorOverlay.content
+                if (content != null) {
+                    Box(Modifier.offset { anchorOverlay.offset }) { content() }
+                }
+            }
+        },
         topBar = {
             NexioTopBar(
                 state = topBarState,
@@ -162,6 +193,7 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                             options = BACKENDS.map { stringResource(backendLabelRes(it)) },
                             selectedIndex = BACKENDS.indexOf(state.backend),
                             backdrop = backdrop,
+                            anchorOverlay = anchorOverlay,
                             onSelect = { index ->
                                 onAction(SettingsAction.SelectBackend(BACKENDS[index]))
                             },
@@ -363,11 +395,15 @@ private fun BackendDropdownRow(
     options: List<String>,
     selectedIndex: Int,
     backdrop: LayerBackdrop,
+    anchorOverlay: AnchorOverlay,
     onSelect: (Int) -> Unit,
 ) {
     val colors = NexioTheme.colorScheme
     var showMenu by remember { mutableStateOf(false) }
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
+    // 预见式返回手势进度（0 = 没在滑，1 = 手指把面板完全拉回胶囊）。
+    // 手势期间锚点由它驱动，面板走到哪、胶囊就退回哪。
+    var backDrag by remember { mutableFloatStateOf(0f) }
 
     // 唯一驱动：菜单开 / 合。不去读库的 fraction —— 那个只在展开时有意义，
     // 收起时还得靠 dismissed 补边界，反而容易做出跳变。
@@ -380,8 +416,9 @@ private fun BackendDropdownRow(
     // 锚点：向**左下**轻微位移 + 完全淡出 + 一点点缩小。
     // 面板从右下往上长开、覆盖胶囊原本的位置，胶囊往左下让开并被吃掉，
     // 收起时同一条曲线倒放，胶囊走回原位并淡回来。
+    // 手指做预见式返回时再用 backDrag 抵消：面板被拉回多少，胶囊就回到哪一步。
     val fade = Modifier.graphicsLayer {
-        val p = follow.value
+        val p = follow.value * (1f - backDrag)
         alpha = 1f - p
         translationX = -5.dp.toPx() * p
         translationY = 5.dp.toPx() * p
@@ -418,12 +455,23 @@ private fun BackendDropdownRow(
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         endActions = {
             Box {
+                // 行里这份只做占位：透明、不绘制，尺寸就是锚点尺寸，
+                // 顺便把窗口坐标报给 popupHost，让真正的那份画在面板之上
                 Box(
                     modifier = Modifier
-                        .onGloballyPositioned { anchorSize = it.size }
-                        .then(fade),
+                        .onGloballyPositioned {
+                            anchorSize = it.size
+                            val p = it.positionInWindow()
+                            anchorOverlay.offset = IntOffset(p.x.roundToInt(), p.y.roundToInt())
+                        }
+                        .alpha(0f),
                 ) {
                     anchorContent()
+                }
+                SideEffect {
+                    anchorOverlay.content = {
+                        Box(modifier = Modifier.then(fade)) { anchorContent() }
+                    }
                 }
                 OverlayDropdownPopup(
                     entry = remember(selectedIndex, options) {
@@ -440,6 +488,8 @@ private fun BackendDropdownRow(
                     show = showMenu,
                     onDismiss = { showMenu = false },
                     onDismissFinished = {},
+                    // 预见式返回：手感期间由手指驱动，取消/完成后回到 0
+                    onBackProgress = { backDrag = it },
                     // 按住面板上下滑就连续切换，松手才落定（跟手滑选）
                     dragSelectState = remember {
                         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)

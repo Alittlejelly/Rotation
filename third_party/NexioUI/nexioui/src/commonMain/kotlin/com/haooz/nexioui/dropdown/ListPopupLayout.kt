@@ -232,6 +232,9 @@ internal fun DropdownPopupLayout(
     onDismissRequest: () -> Unit,
     onDismissFinished: () -> Unit,
     onFractionProgress: ((Float) -> Unit)?,
+    // 预见式返回手势的进度（0 = 没在滑，1 = 手指把面板完全拉回触发区）。
+    // 宿主页面拿它同步自己的触发区动画：手势期间由手指驱动，取消后回到 0。
+    onBackProgress: ((Float) -> Unit)? = null,
     collapseSize: IntSize?,
     collapseExtra: DpSize,
     collapseContent: (@Composable () -> Unit)?,
@@ -248,6 +251,7 @@ internal fun DropdownPopupLayout(
     val backScope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismissRequest)
     val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
+    val currentOnBackProgress by rememberUpdatedState(onBackProgress)
     val internalVisible = remember { mutableStateOf(false) }
 
     // 锚点：本组合位于触发区所在行内，父节点就是触发区。取窗口坐标供弹层定位。
@@ -288,6 +292,8 @@ internal fun DropdownPopupLayout(
                 fractionProgress.snapTo(1f - progress)
                 originProgress.snapTo(1f - progress)
             }
+            // 手势结束（progress == null）也回调一次 0，宿主据此把触发区动画放回去
+            currentOnBackProgress?.invoke(progress ?: 0f)
         }
     }
 
