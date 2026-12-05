@@ -1,6 +1,5 @@
 package com.smalljelly.jellyrotation
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.navigationBars
 import android.os.Build
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
@@ -29,11 +28,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -50,6 +48,8 @@ import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.dropdown.DropdownMaskMode
 import com.haooz.nexioui.dropdown.DropdownPanelDragSelectState
 import com.haooz.nexioui.dropdown.OverlayDropdownPopup
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.ArrowUpDown
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.switch.Switch
@@ -343,10 +343,15 @@ private fun SettingRow(
 }
 
 /**
- * 「执行方式」行：右侧胶囊是下拉锚点，面板从胶囊里长开。
+ * 「执行方式」行：右侧胶囊（anchor）是下拉锚点，面板从胶囊里长开。
  *
- * 展开进度用 [OverlayDropdownPopup] 的 onFractionProgress 拿，只写进 `graphicsLayer`，
- * 所以胶囊和下面那行描述是逐帧淡出 + 轻微模糊，全程不触发重组（和 batterydata 一致）。
+ * 形态照 batterydata 的 `AppearanceSettingsScreen`：
+ * 锚点用 `graphicsLayer` 随进度淡出 + 模糊 + 轻微缩小，`collapseSize` 传实测尺寸、
+ * `collapseContent` 放同样内容、`anchorOffsetX/Y = 0`，面板收起时缩回的正好是这颗胶囊。
+ * 唯一差别是进度来源 —— batterydata 用库上报的 `onFractionProgress`，
+ * 但 0.1.1 不下发这个回调，所以这里用同一条 200ms 曲线自己驱动。
+ *
+ * 次要文案刻意不加模糊：展开时左侧那行应该保持清晰。
  */
 @Composable
 private fun BackendDropdownRow(
@@ -361,11 +366,15 @@ private fun BackendDropdownRow(
     val colors = NexioTheme.colorScheme
     var showMenu by remember { mutableStateOf(false) }
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
+    // 面板自己的展开进度（库上报，开合两个方向都有）+ 是否已经完全收起
     var fraction by remember { mutableFloatStateOf(0f) }
     var dismissed by remember { mutableStateOf(true) }
     LaunchedEffect(showMenu) { if (showMenu) dismissed = false }
 
-    // 展开前 18% 内迅速淡出 + 轻微模糊；收起后回到原样
+    // 锚点胶囊：和面板共用一份进度（库里 snapshotFlow 上报的 fraction），所以开合都对得上。
+    // 展开：前 18% 内淡出 + 模糊 → 由面板接手；
+    // 收起：整个回收过程 a 保持 0（胶囊不露面），直到 onDismissFinished 面板正好落在胶囊上，
+    //       这一刻 dismissed 翻成 true、a 回到 1，交接点完全重合 —— 这就是“连贯”。
     val fade = Modifier.graphicsLayer {
         val a = if (dismissed) {
             1f
@@ -375,9 +384,32 @@ private fun BackendDropdownRow(
             0f
         }
         alpha = a
+        val s = 0.95f + 0.05f * a
+        scaleX = s
+        scaleY = s
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val r = (1f - a) * 3f * density
             renderEffect = if (r > 0.1f) BlurEffect(r, r, TileMode.Clamp) else null
+        }
+    }
+
+    /** 胶囊内容：锚点本身（也是面板收起态要缩回去的那颗）。 */
+    @Composable
+    fun anchorContent() {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NexioText(
+                text = value,
+                fontSize = 14.sp,
+                color = colors.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.width(6.dp))
+            // 上下双箭头 = 这是下拉选择，不是跳转（库自带图标，和 batterydata 一致）
+            Icon(
+                imageVector = NexioIcons.Basic.ArrowUpDown,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = colors.onSurfaceVariantSummary,
+            )
         }
     }
 
@@ -385,19 +417,12 @@ private fun BackendDropdownRow(
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         endActions = {
             Box {
-                Row(
+                Box(
                     modifier = Modifier
                         .onGloballyPositioned { anchorSize = it.size }
                         .then(fade),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NexioText(
-                        text = value,
-                        fontSize = 14.sp,
-                        color = colors.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    ChevronDown()
+                    anchorContent()
                 }
                 OverlayDropdownPopup(
                     entry = remember(selectedIndex, options) {
@@ -428,6 +453,10 @@ private fun BackendDropdownRow(
                     liquidGlassBackdrop = backdrop,
                     // 收起态玻璃矩形 = 胶囊实测尺寸，交接时看不出位移
                     collapseSize = anchorSize.takeIf { it.width > 0 && it.height > 0 },
+                    // 收起态里放同样内容（源码版库才有 anchorOffsetX/Y，能把它和胶囊对齐到 0）
+                    collapseContent = { anchorContent() },
+                    anchorOffsetX = 0.dp,
+                    anchorOffsetY = 0.dp,
                 )
             }
         },
@@ -442,29 +471,6 @@ private fun BackendDropdownRow(
             text = summary,
             color = colors.onSurfaceVariantSummary,
             style = NexioTheme.textStyles.body2,
-        )
-    }
-}
-
-/** 下拉锚点右侧的小箭头（和库里的 ArrowUpDown 同形，省一个图标依赖）。 */
-@Composable
-private fun ChevronDown() {
-    val color = NexioTheme.colorScheme.onSurfaceVariantSummary
-    Canvas(Modifier.size(12.dp)) {
-        val w = size.width
-        drawLine(
-            color = color,
-            start = Offset(w * 0.1f, w * 0.38f),
-            end = Offset(w * 0.5f, w * 0.72f),
-            strokeWidth = w * 0.16f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = color,
-            start = Offset(w * 0.5f, w * 0.72f),
-            end = Offset(w * 0.9f, w * 0.38f),
-            strokeWidth = w * 0.16f,
-            cap = StrokeCap.Round,
         )
     }
 }

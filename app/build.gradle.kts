@@ -17,8 +17,8 @@ android {
         // 33 = Android 13：SoftGlass / NexioUI 的渐进模糊依赖 RuntimeShader，从 13 才有。
         minSdk = 33
         targetSdk = 37
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = 201
+        versionName = "2.0.1"
     }
 
     // 调试签名密钥放在工程目录里，方便打包和本地安装；不存在时回退到系统默认调试签名。

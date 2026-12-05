@@ -48,15 +48,15 @@
     <string name="overview_no_backend">已开启，无障碍、ROOT未启用</string>
 
     <string name="force_title">强制跟随系统锁屏</string>
-    <string name="force_summary">打开后，系统锁横屏时所有 App 都会被压成横屏</string>
+    <string name="force_summary">打开后，会根据系统当前的锁定方向强制锁定</string>
 
     <string name="backend_current">当前方式</string>
     <string name="backend_auto">自动</string>
     <string name="backend_auto_summary">自动识别执行方式</string>
     <string name="backend_accessibility">无障碍</string>
-    <string name="backend_accessibility_summary">免 root，靠全屏方向窗口压住 App</string>
+    <string name="backend_accessibility_summary">免 root，需要无障碍与自启动权限</string>
     <string name="backend_root">Root</string>
-    <string name="backend_root_summary">推荐：一条静态系统开关，不需要无障碍、不需要常驻</string>
+    <string name="backend_root_summary">通过ROOT方式强制横屏，无需其他更多权限</string>
 
     <string name="accessibility_title">无障碍服务</string>
     <string name="accessibility_on">已开启</string>
