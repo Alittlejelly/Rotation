@@ -3,6 +3,11 @@
 
     <!-- 仅用于弹出「允许后台运行」的系统确认框；不申请任何其它危险权限。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- root 方案要常驻一个前台服务盯系统旋转锁定（见 RotationWatchService） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
       锁定方向用无障碍服务挂一个系统级方向窗口（TYPE_ACCESSIBILITY_OVERLAY），
@@ -17,9 +22,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.JellyRotation">
 
-        <!-- 设置页：开无障碍 / 加磁贴 / 隐藏图标，之后就用不到了 -->
+        <!-- 设置页：开无障碍 / 加磁贴 / 隐藏图标，之后就用不到了。
+             自己处理旋转与尺寸变化：试锁、磁贴锁定都会转屏，不能因此重建页面把结果冲掉。 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -59,6 +66,25 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="true" />
         </service>
+
+        <!-- root 方案的监听器：系统旋转锁定一变就重新下发 wm 命令 -->
+        <service
+            android:name=".RotationWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="跟随系统旋转锁定状态，切换时重新下发窗口方向覆盖" />
+        </service>
+
+        <!-- 开机后补一次同步：关机前的锁定状态可能已经不同 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

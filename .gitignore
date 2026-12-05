@@ -14,6 +14,8 @@
 local.properties
 
 # 签名密钥与构建产物
+# 整个目录都忽略：密钥文件名不一定带扩展名（例如 keystore/jellyRotation）
+/keystore/
 *.jks
 *.keystore
 *.apk
@@ -22,3 +24,7 @@ local.properties
 # 临时文件
 *.hprof
 tools/_*.png
+
+# 本机专用的 Gradle 缓存 / 取临时素材用的目录
+/.gradle-home/
+/.scratch/

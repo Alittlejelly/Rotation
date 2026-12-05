@@ -19,9 +19,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NexioUI / SoftGlass 由 JitPack 分发（和 batterydata 一致）
+        maven("https://jitpack.io")
     }
 }
 
 rootProject.name = "JellyRotation"
 include(":app")
- 

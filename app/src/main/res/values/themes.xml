@@ -1,12 +1,21 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
+﻿<resources xmlns:tools="http://schemas.android.com/tools">
     <!--
       不继承 AppCompat / Material，直接用平台主题：
       磁贴服务和设置页都不需要 Material 组件，少一个依赖就少一份体积。
+
+      NoActionBar 很关键：DeviceDefault 自带 ActionBar，会额外画一条「果冻横屏」标题栏，
+      看起来就像顶栏没用 NexioUI 一样（其实是系统的标题栏 + 应用顶栏两条并排）。
+      statusBar / navigationBar 透明，配合 Activity 里的 enableEdgeToEdge()，
+      由 NexioUI 的 Scaffold + 顶栏自己处理 inset。
     -->
-    <style name="Theme.JellyRotation" parent="@android:style/Theme.DeviceDefault.Light">
+    <style name="Theme.JellyRotation" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:colorAccent">#2E6BE6</item>
-        <item name="android:navigationBarColor">@android:color/white</item>
-        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
     </style>
 </resources>
+

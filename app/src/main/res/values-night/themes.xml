@@ -1,0 +1,13 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 深色模式下用深色窗口底色，避免 Compose 首帧前闪一下白。
+         NexioUI 自己会根据系统深浅色取深色板，这里只负责窗口底色和系统栏。 -->
+    <style name="Theme.JellyRotation" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorAccent">#2E6BE6</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
+    </style>
+</resources>
