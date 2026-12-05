@@ -2,7 +2,6 @@ package com.haooz.nexioui.dropdown
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -87,21 +86,16 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-// 进场：尺寸 spring，锚点迁移 spring。
-// 原来是 0.77/220 与 0.77/420：刚度高、回弹明显，点一下三点钮面板"窜"出来，看感很突兀。
-// 改成 0.92/140 与 0.92/240：起手更缓、几乎不过冲，展开像是从按钮里平滑长出来。
-private val FractionEnterAnimSpec =
-    spring<Float>(dampingRatio = 0.92f, stiffness = 140f, visibilityThreshold = 0.0001f)
-// 退场：尺寸 tween 240 缓出，锚点迁移同一条曲线。
-// 原来是 spring(0.85, 650)：约 130ms 就收完，30fps 下只有 4 帧，
-// 再叠加容器透明度按 3.6 倍提前归零，面板在还有半个屏幕大的时候就透明消失 ——
-// 看到的是"闪一下"，而不是"缩回触发区"。拉长到 240ms 才能看清它是缩回去的。
-private val FractionExitAnimSpec =
-    tween<Float>(durationMillis = 240, easing = CubicBezierEasing(0.22f, 0f, 0.12f, 1f))
-private val OriginEnterAnimSpec =
-    spring<Float>(dampingRatio = 0.92f, stiffness = 240f, visibilityThreshold = 0.0001f)
-private val OriginExitAnimSpec =
-    tween<Float>(240, easing = CubicBezierEasing(0.22f, 0f, 0.12f, 1f))
+// 展开、收起共用同一条曲线，保证两个方向速率一致。
+// 时长 300ms、CubicBezierEasing(0.33, 0, 0.2, 1)：起步快、后半段明显减速。
+// 之前的 240ms + (0.22, 0, 0.12, 1) 第二个控制点 x 比第一个还小，
+// 曲线在极早期就把大部分位移跑完了，收起来"唰"一下就没了。
+private val PopupMoveSpec =
+    tween<Float>(durationMillis = 300, easing = CubicBezierEasing(0.33f, 0f, 0.2f, 1f))
+private val FractionEnterAnimSpec = PopupMoveSpec
+private val FractionExitAnimSpec = PopupMoveSpec
+private val OriginEnterAnimSpec = PopupMoveSpec
+private val OriginExitAnimSpec = PopupMoveSpec
 /** 预测性返回取消后弹回展开态 */
 private val BackCancelAnimSpec = tween<Float>(150)
 

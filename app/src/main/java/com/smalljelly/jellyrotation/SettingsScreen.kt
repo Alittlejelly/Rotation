@@ -21,10 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -345,13 +345,15 @@ private fun SettingRow(
 /**
  * 「执行方式」行：右侧胶囊（anchor）是下拉锚点，面板从胶囊里长开。
  *
- * 形态照 batterydata 的 `AppearanceSettingsScreen`：
- * 锚点用 `graphicsLayer` 随进度淡出 + 模糊 + 轻微缩小，`collapseSize` 传实测尺寸、
- * `collapseContent` 放同样内容、`anchorOffsetX/Y = 0`，面板收起时缩回的正好是这颗胶囊。
- * 唯一差别是进度来源 —— batterydata 用库上报的 `onFractionProgress`，
- * 但 0.1.1 不下发这个回调，所以这里用同一条 200ms 曲线自己驱动。
+ * 这里刻意只保留**一份**锚点文案，并且不去对齐面板的动画时间线：
+ * 展开时锚点朝**左下**让开并完全淡出（面板正好从它原来那块区域长开），
+ * 收起时同一条曲线倒放，胶囊走回原位并淡回来 —— 不需要精确换算透明度交叉，
+ * 也就不会出现重影或亮度跳变。
  *
- * 次要文案刻意不加模糊：展开时左侧那行应该保持清晰。
+ * `collapseSize` + `anchorOffsetX/Y = 0` 保证面板缩回的落点就是胶囊本身，
+ * 收起时不会出现“落在一旁”的错位。
+ *
+ * 次要文案刻意不加任何效果：展开时左侧那行应该保持清晰。
  */
 @Composable
 private fun BackendDropdownRow(
@@ -366,34 +368,33 @@ private fun BackendDropdownRow(
     val colors = NexioTheme.colorScheme
     var showMenu by remember { mutableStateOf(false) }
     var anchorSize by remember { mutableStateOf(IntSize.Zero) }
-    // 面板自己的展开进度（库上报，开合两个方向都有）+ 是否已经完全收起
-    var fraction by remember { mutableFloatStateOf(0f) }
-    var dismissed by remember { mutableStateOf(true) }
-    LaunchedEffect(showMenu) { if (showMenu) dismissed = false }
 
-    // 锚点胶囊：和面板共用一份进度（库里 snapshotFlow 上报的 fraction），所以开合都对得上。
-    // 展开：前 18% 内淡出 + 模糊 → 由面板接手；
-    // 收起：整个回收过程 a 保持 0（胶囊不露面），直到 onDismissFinished 面板正好落在胶囊上，
-    //       这一刻 dismissed 翻成 true、a 回到 1，交接点完全重合 —— 这就是“连贯”。
+    // 唯一驱动：菜单开 / 合。不去读库的 fraction —— 那个只在展开时有意义，
+    // 收起时还得靠 dismissed 补边界，反而容易做出跳变。
+    val follow = animateFloatAsState(
+        targetValue = if (showMenu) 1f else 0f,
+        animationSpec = tween(durationMillis = 320),
+        label = "anchorFollow",
+    )
+
+    // 锚点：向**左下**轻微位移 + 完全淡出 + 一点点缩小。
+    // 面板从右下往上长开、覆盖胶囊原本的位置，胶囊往左下让开并被吃掉，
+    // 收起时同一条曲线倒放，胶囊走回原位并淡回来。
     val fade = Modifier.graphicsLayer {
-        val a = if (dismissed) {
-            1f
-        } else if (showMenu) {
-            (1f - fraction / 0.18f).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        alpha = a
-        val s = 0.95f + 0.05f * a
+        val p = follow.value
+        alpha = 1f - p
+        translationX = -5.dp.toPx() * p
+        translationY = 5.dp.toPx() * p
+        val s = 1f - 0.04f * p
         scaleX = s
         scaleY = s
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val r = (1f - a) * 3f * density
+            val r = p * 2f * density
             renderEffect = if (r > 0.1f) BlurEffect(r, r, TileMode.Clamp) else null
         }
     }
 
-    /** 胶囊内容：锚点本身（也是面板收起态要缩回去的那颗）。 */
+    /** 胶囊内容：全程只有这一份文案（面板收起态里不再复制一份）。 */
     @Composable
     fun anchorContent() {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -438,11 +439,7 @@ private fun BackendDropdownRow(
                     },
                     show = showMenu,
                     onDismiss = { showMenu = false },
-                    onDismissFinished = {
-                        dismissed = true
-                        fraction = 0f
-                    },
-                    onFractionProgress = { fraction = it },
+                    onDismissFinished = {},
                     // 按住面板上下滑就连续切换，松手才落定（跟手滑选）
                     dragSelectState = remember {
                         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
@@ -453,8 +450,9 @@ private fun BackendDropdownRow(
                     liquidGlassBackdrop = backdrop,
                     // 收起态玻璃矩形 = 胶囊实测尺寸，交接时看不出位移
                     collapseSize = anchorSize.takeIf { it.width > 0 && it.height > 0 },
-                    // 收起态里放同样内容（源码版库才有 anchorOffsetX/Y，能把它和胶囊对齐到 0）
-                    collapseContent = { anchorContent() },
+                    // 刻意**不传** collapseContent：收起态里不放第二份文案，
+                    // 那是“重影”唯一可能的来源。玻璃矩形照样从胶囊尺寸缩回，
+                    // 文字只有页面上的这一份，靠透明度交叉完成交接。
                     anchorOffsetX = 0.dp,
                     anchorOffsetY = 0.dp,
                 )
