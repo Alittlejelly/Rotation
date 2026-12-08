@@ -72,6 +72,14 @@ sealed interface SettingsAction {
 }
 
 /**
+ * 行尾状态文字的字号。
+ *
+ * 与 NexioUI 下拉触发区同号（`OptionDropdownMenu` 里写死的 14.2sp）——
+ * 整列行尾文字必须一个号，否则「Root」会比旁边的「已授权 / 未开启」大一圈。
+ */
+private val EndActionFontSize = 14.2.sp
+
+/**
  * 设置页，组件全部来自 NexioUI：
  * 折叠顶栏 [NexioTopBar]、[Card]、[BasicComponent]、[SmallTitle]、[Switch]、
  * 以及 [OptionDropdownMenu]（玻璃下拉）。
@@ -165,7 +173,7 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                             endActions = {
                                 NexioText(
                                     text = stringResource(rootLabelRes(state)),
-                                    fontSize = 13.sp,
+                                    fontSize = EndActionFontSize,
                                     color = if (state.rootState == RootShell.State.AVAILABLE) {
                                         colors.primary
                                     } else {
@@ -185,7 +193,7 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                                         R.string.accessibility_on,
                                         R.string.accessibility_off,
                                     ),
-                                    fontSize = 13.sp,
+                                    fontSize = EndActionFontSize,
                                     color = boolColor(state.accessibilityEnabled),
                                 )
                             },
@@ -201,7 +209,7 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                                         R.string.battery_on,
                                         R.string.battery_off,
                                     ),
-                                    fontSize = 13.sp,
+                                    fontSize = EndActionFontSize,
                                     color = boolColor(state.batteryWhitelisted),
                                 )
                             },
@@ -312,7 +320,7 @@ private fun OverviewCard(state: SettingsState) {
                     text = stringResource(
                         if (state.force.enabled) R.string.state_ready else R.string.state_not_ready,
                     ),
-                    fontSize = 13.sp,
+                    fontSize = EndActionFontSize,
                     color = if (state.force.enabled) colors.primary else colors.onSurfaceVariantSummary,
                 )
             }
