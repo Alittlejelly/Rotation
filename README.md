@@ -84,9 +84,14 @@ adb install -r app-release.apk
   内容层 `layerBackdrop` 供玻璃采样；
 - 页面底色用灰（`background` 覆盖成 `#F1F2F4`，卡片走 `surfaceContainer` 的白），
   否则 NexioUI 默认 `background` 是纯白、看不出卡片边界；
-- 「执行方式」是一个玻璃下拉（`OverlayDropdownPopup` + `menuDropdownColors()`），
-  面板从右侧胶囊长开，展开时胶囊淡出+轻微模糊（进度回调驱动 `graphicsLayer`，不触发重组），支持按住上下滑动连续切换；
+- 「执行方式」是一个玻璃下拉（`OptionDropdownMenu` + `menuDropdownColors()`），
+  与 NexioSchedule 的 `OverlayDropdownMenu` 同一套处理：BasicComponent 行 + 触发区实测尺寸原位长开，
+  展开期间触发区整体置透明、收起态文案画在面板里，所以不会出现重影；支持按住上下滑动连续切换，
+  预见式返回也能跟手回缩；
 - 窗口主题必须 `NoActionBar`，否则 `Theme.DeviceDefault` 自带的 ActionBar 会和顶栏叠成两条。
+- 页脚是「检测更新」按钮（`FlatTextButton`）+ 一行版本说明：点一次请求 GitHub 的
+  `releases/latest`，比 `versionName`；查到新版本时按钮就地变成「打开下载页」，
+  直接落到 Release 页面，不额外弹一层。`/latest` 会跳过 draft 与 prerelease，预发布版不会误报。
 
 ## 构建
 
@@ -99,6 +104,8 @@ adb install -r app-release.apk
 
 - AGP 9.4.1 / Gradle 9.6.0，**minSdk 33**（SoftGlass / NexioUI 的渐进模糊依赖 RuntimeShader，Android 13 起才有）
   / targetSdk 37 / compileSdk 37。
+- UI 库跟着上游走：**NexioUI 0.1.5**（源码，`third_party/NexioUI`）/ **SoftGlass 0.1.6**（JitPack）。
+  两者要成对升：0.1.5 的 NexioUI 就是按 SoftGlass 0.1.6 的实时采样接口写的。
 - **Kotlin 2.5.0**：NexioUI 是拿更新的 Kotlin 编的，类元数据比 AGP 9 内置的 2.2.10 新。
   根工程 `build.gradle.kts` 里 `buildscript { classpath(libs.kotlin.gradle.plugin) }` 把 KGP 顶到 2.5.0；
   app 里因此**不能**再写 `id("org.jetbrains.kotlin.android")`（AGP 9 会直接报错）。
@@ -111,8 +118,19 @@ adb install -r app-release.apk
   ```
 
   输出 `RESULT: OK` 且退出码 0 才发。
-- `keystore/debug.jks`（口令 `android`，别名 `androiddebugkey`）用于本地签名，**不入库**；
-  文件不存在时 release 不签名。换签名后旧包不能覆盖安装，需要先 `adb uninstall`。
+- 签名密钥在 `keystore/`，**整个目录不入库**（见 `.gitignore`）。口令与别名写在
+  `keystore/keystore.properties`，**不写进 `build.gradle.kts`**（那个会提交）：
+
+  ```properties
+  storeFile=keystore/jellyRotation
+  storePassword=……
+  keyAlias=jellyrotaion
+  keyPassword=……
+  ```
+
+  debug 与 release 用同一把密钥，两者可以互相覆盖安装。`keystore.properties` 不存在时
+  debug 回退到 AGP 默认调试签名、release 产出未签名包（构建照样跑通）。
+  换签名后旧包不能覆盖安装，需要先 `adb uninstall`。
 
 ## 目录
 
@@ -129,6 +147,7 @@ app/src/main/java/com/smalljelly/jellyrotation/
   NexioTopBar.kt                   # 折叠顶栏 + 渐进模糊 + 内容让位（抄自 batterydata）
   MenuDropdownColors.kt            # 玻璃下拉的配色
   ResMappings.kt                   # 方向/执行方式 → 字符串资源
+  UpdateChecker.kt                 # 「检测更新」：GitHub Releases 比对（HttpURLConnection + org.json）
 ```
 
 ## 已知限制

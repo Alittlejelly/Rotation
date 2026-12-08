@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -66,10 +67,11 @@ import kotlinx.coroutines.launch
 
 private const val LIVE_SEGMENT_PILL_GLASS_KEY = "NexioSoftGlassLiveSegmentPill"
 
+/** 弹窗内的分段控件用半透明叠加色做容器底，透出底下玻璃；与输入框的对话框态一致。 */
+val LocalNexioSegmentedInDialog = staticCompositionLocalOf { false }
+
 /**
- * 胶囊分段控件。
- *
- * 选中块是一个可拖动、可快甩的胶囊；点按其它格子会直接切过去，拖动则松手吸附到最近格。
+ * 胶囊分段控件：选中块可拖动、可快甩；点按其它格直接切换，拖动松手吸附最近格。
  *
  * @param options 选项文案。
  * @param selectedIndex 当前选中项。
@@ -98,7 +100,9 @@ fun SegmentedControl(
     if (options.isEmpty()) return
     val isLightTheme = !NexioTheme.isDark
     val containerColor = segmentedContainerColor(isLightTheme)
-    val idleColor = if (isLightTheme) Color.White else Color(0xFF242424)
+    val idleColor = if (LocalNexioSegmentedInDialog.current) {
+        if (isLightTheme) Color.White.copy(alpha = 0.64f) else Color(0xFF484848).copy(alpha = 0.5f)
+    } else if (isLightTheme) Color.White else Color(0xFF242424)
     val labelColor = if (isLightTheme) Color.Black.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.8f)
     val animationScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -215,10 +219,11 @@ fun SegmentedControl(
                             path = shadowPath,
                             color = if (isLightTheme) Color(0x12000000) else Color(0x20000000),
                             blurRadius = (shadowMaxBlurPx * surfaceAlpha).coerceAtLeast(0.1f),
+                            outer = true,
                         )
                     }
                     // 材质淡入时底色淡出
-                    drawOutline(outline = outline, color = idleColor.copy(alpha = 1f - glassProgress))
+                    drawOutline(outline = outline, color = idleColor.copy(alpha = idleColor.alpha * (1f - glassProgress)))
                 },
         ) {
             Box(

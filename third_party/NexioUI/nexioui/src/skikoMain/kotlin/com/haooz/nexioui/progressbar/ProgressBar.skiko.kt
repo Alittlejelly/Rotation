@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.skiaCanvas
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import kotlin.math.roundToInt
@@ -66,19 +67,21 @@ private class ConicProgressLightSkia : ConicProgressLight {
         val trackLeft = ConicLightHorizontalPadding
         val trackRight = trackLeft + trackWidth
         val trackBottom = trackTop + rowHeight
+        val trackRect = Rect.makeLTRB(trackLeft, trackTop, trackRight, trackBottom)
+        val lightRect = Rect.makeLTRB(0f, 0f, lightWidth, lightHeight)
         skCanvas.translate(-trackLeft, -trackTop)
         if (!darkSurface) {
             val outer = skCanvas.save()
-            skCanvas.clipRect(trackLeft, trackTop, trackRight, trackBottom, ClipMode.DIFFERENCE, false)
+            skCanvas.clipRect(trackRect, ClipMode.DIFFERENCE, false)
             paint.blendMode = BlendMode.SRC_OVER
             paint.alpha = (lightAlpha * LightSurfaceConeOpacity * 255f).roundToInt()
-            skCanvas.drawRect(0f, 0f, lightWidth, lightHeight, paint)
+            skCanvas.drawRect(lightRect, paint)
             skCanvas.restoreToCount(outer)
-            skCanvas.clipRect(trackLeft, trackTop, trackRight, trackBottom, ClipMode.INTERSECT, false)
+            skCanvas.clipRect(trackRect, ClipMode.INTERSECT, false)
         }
         paint.blendMode = if (darkSurface) BlendMode.SCREEN else BlendMode.SOFT_LIGHT
         paint.alpha = 255
-        skCanvas.drawRect(0f, 0f, lightWidth, lightHeight, paint)
+        skCanvas.drawRect(lightRect, paint)
         skCanvas.restoreToCount(saved)
     }
 }

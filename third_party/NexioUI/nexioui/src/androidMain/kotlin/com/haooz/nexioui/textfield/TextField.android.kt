@@ -117,16 +117,13 @@ actual fun TextField(
     }
 
     val themeColor = NexioTheme.colorScheme.primary
-    val backgroundColor = if (enabled) {
-        NexioTheme.colorScheme.surfaceVariant
+    // 对话框内面板本身已偏亮/偏暗，沿用 secondaryContainer 会糊成一片，改用半透明叠加色。
+    val backgroundColor = if (LocalNexioTextFieldInDialog.current) {
+        if (NexioTheme.isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.06f)
     } else {
-        NexioTheme.colorScheme.disabledSecondary
+        NexioTheme.colorScheme.secondaryContainer
     }
-    val labelColor = if (enabled) {
-        NexioTheme.colorScheme.onSurfaceVariantSummary
-    } else {
-        NexioTheme.colorScheme.disabledOnSurface
-    }
+    val labelColor = NexioTheme.colorScheme.onSurfaceVariantActions
 
     val borderColor by animateColorAsState(
         if (isFocused.value) themeColor else Color.Transparent
@@ -160,10 +157,9 @@ actual fun TextField(
         }
     }
 
-    val baseTextColor = textStyle.color.takeIf { it != Color.Unspecified }
+    val textColor = textStyle.color.takeIf { it != Color.Unspecified }
         ?: NexioTheme.colorScheme.onSurface
-    val textColor = if (enabled) baseTextColor else NexioTheme.colorScheme.disabledOnSurface
-    val hintColor = labelColor
+    val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
     val weight = textStyle.fontWeight?.weight ?: FontWeight.Medium.weight
 
     Box(
@@ -257,6 +253,10 @@ actual fun TextField(
 
                                 addTextChangedListener(textWatcher)
 
+                                // 列表滚出滚回 / 页面切走再回来时，原生 View 会被摘下再挂回，
+                                // 挂回后要自己重排重绘，否则只剩一个空壳，点一下才现形。
+                                forceRelayoutOnAttach()
+
                                 editTextHolder.value = this
                             }
                         },
@@ -274,6 +274,13 @@ actual fun TextField(
                             editText.setTextColor(textColor.toArgb())
                             editText.setHintTextColor(hintColor.toArgb())
                             editText.highlightColor = themeColor.copy(alpha = 0.2f).toArgb()
+                            if (editText.textSize != textStyle.fontSize.value) {
+                                editText.textSize = textStyle.fontSize.value
+                            }
+                            val newHint = if (useLabelAsPlaceholder) label else ""
+                            if (editText.hint?.toString() != newHint) {
+                                editText.hint = newHint
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -346,16 +353,13 @@ actual fun TextField(
     }
 
     val themeColor = NexioTheme.colorScheme.primary
-    val backgroundColor = if (enabled) {
-        NexioTheme.colorScheme.surfaceVariant
+    // 对话框内面板本身已偏亮/偏暗，沿用 secondaryContainer 会糊成一片，改用半透明叠加色。
+    val backgroundColor = if (LocalNexioTextFieldInDialog.current) {
+        if (NexioTheme.isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.06f)
     } else {
-        NexioTheme.colorScheme.disabledSecondary
+        NexioTheme.colorScheme.secondaryContainer
     }
-    val labelColor = if (enabled) {
-        NexioTheme.colorScheme.onSurfaceVariantSummary
-    } else {
-        NexioTheme.colorScheme.disabledOnSurface
-    }
+    val labelColor = NexioTheme.colorScheme.onSurfaceVariantActions
 
     val borderColor by animateColorAsState(
         if (isFocused.value) themeColor else Color.Transparent
@@ -376,10 +380,9 @@ actual fun TextField(
         },
     )
 
-    val baseTextColor = textStyle.color.takeIf { it != Color.Unspecified }
+    val textColor = textStyle.color.takeIf { it != Color.Unspecified }
         ?: NexioTheme.colorScheme.onSurface
-    val textColor = if (enabled) baseTextColor else NexioTheme.colorScheme.disabledOnSurface
-    val hintColor = labelColor
+    val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
     val weight = textStyle.fontWeight?.weight ?: FontWeight.Medium.weight
 
     Box(
@@ -473,6 +476,9 @@ actual fun TextField(
                                     }
                                 })
 
+                                // 同上：挂回窗口后自己重排重绘，避免空壳
+                                forceRelayoutOnAttach()
+
                                 editTextHolder.value = this
                             }
                         },
@@ -486,6 +492,13 @@ actual fun TextField(
                             editText.setTextColor(textColor.toArgb())
                             editText.setHintTextColor(hintColor.toArgb())
                             editText.highlightColor = themeColor.copy(alpha = 0.2f).toArgb()
+                            if (editText.textSize != textStyle.fontSize.value) {
+                                editText.textSize = textStyle.fontSize.value
+                            }
+                            val newHint = if (useLabelAsPlaceholder) label else ""
+                            if (editText.hint?.toString() != newHint) {
+                                editText.hint = newHint
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )

@@ -2,13 +2,17 @@ package com.haooz.nexioui.topappbar
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateTo
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,8 +21,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -36,11 +43,9 @@ import androidx.compose.ui.util.fastFirst
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.haooz.nexioui.anim.folmeSpring
-import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialState
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
-import com.haooz.nexioui.topbarmaterial.isTopBarMaterialVisible
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
 import kotlin.math.abs
@@ -70,6 +75,18 @@ fun CollapsibleTopAppBar(
     titleStartAligned: Boolean = false,
     /** 标题附加修饰符；平板端可传避让侧栏的内边距。 */
     titleModifier: Modifier = Modifier,
+    /** 标题（含 [titleTrailing]）整体可点击；非空时标题变成一颗下拉触发器。 */
+    onTitleClick: (() -> Unit)? = null,
+    /** 标题右侧的附加内容，如下拉箭头。 */
+    titleTrailing: (@Composable () -> Unit)? = null,
+    /**
+     * 大标题上边距的额外偏移（负值上移）。
+     *
+     * 大标题默认在状态栏下面留一整行 [CollapsibleTopAppBarDefaults.CollapsedHeight]
+     * 给折叠后的标题行，平板上这一段常常显得太空。传负值收紧，顶栏高度与内容让位
+     * 会跟着一起变（`barHeight` 由大标题实测高度推出来），不需要调用方另外补。
+     */
+    largeTitleTopOffset: Dp = 0.dp,
     scrollBehavior: SharedScrollBehavior? = null,
     contentPadding: (Dp) -> Unit = {},
     startAction: @Composable ((backdropAlpha: Float, shadowAlpha: Float) -> Unit)? = null,
@@ -80,8 +97,6 @@ fun CollapsibleTopAppBar(
 
     val isTablet = isTabletWidth()
     val effectiveShowLargeTitle = showLargeTitle ?: !isTablet
-
-    val overScrollState = LocalOverScrollState.current
 
     val scrolledOffset = remember(scrollBehavior) {
         { scrollBehavior?.state?.heightOffset ?: 0f }
@@ -108,9 +123,9 @@ fun CollapsibleTopAppBar(
         }
     }
 
-    // 没有大标题时设置 heightOffsetLimit = -1 表示 bar 已完全折叠，不消费滚动。
-    // 设为 -1 而非 0，确保 onPreScroll 中 heightOffset(0) > heightOffsetLimit(-1) 为 true，
-    // 向上滚动时能正确重置 postCollapseScrollOffset。
+    // 没有大标题时用 heightOffsetLimit = -1 表示 bar 已完全折叠、不消费滚动：
+    // -1 而非 0，是为了让 onPreScroll 里 heightOffset(0) > heightOffsetLimit(-1) 成立，
+    // 向上滚动时仍能走进折叠分支并交给父级。
     LaunchedEffect(effectiveShowLargeTitle, scrollBehavior) {
         if (!effectiveShowLargeTitle) {
             scrollBehavior?.state?.heightOffsetLimit = -1f
@@ -130,16 +145,10 @@ fun CollapsibleTopAppBar(
     // 最近一次上报给 scrollBehavior / contentPadding 的顶栏高度，避免同值重复写状态
     val lastReportedHeight = remember { intArrayOf(-1) }
     val scrollShadowThresholdPx = with(density) { TopBarMaterialThreshold.toPx() }
-    // overScrollState 只作身份键：offset 在 derivedStateOf 内部读，本身就会被订阅。
-    // 若把它也写进 remember 键，回弹期间每一帧都要重建整个 derivedStateOf。
-    val showButtonShadow = remember(scrollBehavior, showShadow, effectiveShowLargeTitle, overScrollState) {
+    // 判据读 ScrollEdgeState：真实滚动位移 + 真实回弹位移，两者都由容器自己上报。
+    val showButtonShadow = remember(scrollBehavior, showShadow, effectiveShowLargeTitle, scrollShadowThresholdPx) {
         derivedStateOf {
-            if (showShadow != null) return@derivedStateOf showShadow
-            isTopBarMaterialVisible(
-                contentOffset = scrollBehavior?.state?.contentOffset ?: 0f,
-                thresholdPx = scrollShadowThresholdPx,
-                overScrollOffset = overScrollState.offset,
-            )
+            showShadow ?: (scrollBehavior?.edge?.isUnderEdge(scrollShadowThresholdPx) == true)
         }
     }
     val material = materialState ?: rememberTopBarMaterialState(showButtonShadow.value)
@@ -201,14 +210,35 @@ fun CollapsibleTopAppBar(
                         }
                         .blur(Dp(smallTitleBlur.value)),
                 ) {
-                    Text(
-                        text = title,
-                        color = titleColor,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Medium,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
+                    // 标题 + 右侧附加内容（下拉箭头）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .then(
+                                if (onTitleClick != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onTitleClick)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    ) {
+                        Text(
+                            text = title,
+                            color = titleColor,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Medium,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (titleTrailing != null) {
+                            Spacer(Modifier.width(3.dp))
+                            titleTrailing()
+                        }
+                    }
                 }
                 if (endAction != null) {
                     Box(
@@ -223,7 +253,11 @@ fun CollapsibleTopAppBar(
                     Box(
                         Modifier
                             .layoutId("largeTitle")
-                            .padding(top = CollapsibleTopAppBarDefaults.CollapsedHeight)
+                            // 上边距 = 折叠行高度 + 调用方的偏移；负偏移把大标题往状态栏方向收
+                            .padding(
+                                top = (CollapsibleTopAppBarDefaults.CollapsedHeight + largeTitleTopOffset)
+                                    .coerceAtLeast(0.dp),
+                            )
                             .padding(horizontal = CollapsibleTopAppBarDefaults.TitlePadding)
                             .graphicsLayer { alpha = largeTitleAlpha() }
                             .blur(largeTitleBlur()),

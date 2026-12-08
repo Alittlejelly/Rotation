@@ -61,7 +61,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
+import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
 import com.haooz.nexioui.overlaydialog.DialogLayout
+import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
+import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
+import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -116,6 +121,11 @@ class BackdropHolder {
  * @param startAction 标题栏左侧操作按钮
  * @param endAction 标题栏右侧操作按钮
  * @param onSheetContentBackdropCreated 内容采样层创建回调
+ * @param liquidGlassBackdrop 背景采样层；非 null 时弹层底色走玻璃（模糊 + SheetFill），null 走实色
+ * @param contentRecordKey 内容采样层指纹：不变时跳过重录，null 每帧重录；必须覆盖所有改内容的因素
+ * @param contentMustRecord 内容采样层的补充录制条件（如内容滚动、流式输出进行中）
+ * @param headerTopPadding 标题栏与 [header] 之间的竖向间距（0 = 紧贴），调它不影响内容让位
+ * @param isAlwaysExpanded 打开即满高：高度不再随内容变化，只能下拉关闭
  * @param content 内容区域
  */
 @Composable
@@ -128,7 +138,16 @@ fun BlurBottomSheet(
     onDismissRequest: () -> Unit,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    /** 标题栏下方的常驻内容，不随内容滚动；玻璃组件在这里采样才不会采到自己。 */
+    header: (@Composable () -> Unit)? = null,
+    /** 标题栏与 [header] 的竖向间距：调它会改变 header 的位置，调用方算内容让位时要一并加上 */
+    headerTopPadding: Dp = 0.dp,
+    /** 打开即满高：高度不再随内容多少变化（内容切换时不会改高度），只能下拉关闭 */
+    isAlwaysExpanded: Boolean = false,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    liquidGlassBackdrop: GlassBackdrop? = LocalOverlayDialogBackdrop.current,
+    contentRecordKey: Any? = null,
+    contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
     val visibleState = remember { mutableStateOf(show) }
@@ -152,8 +171,14 @@ fun BlurBottomSheet(
             onDismissRequest = onDismissRequest,
             startAction = startAction,
             endAction = endAction,
+            header = header,
+            headerTopPadding = headerTopPadding,
+            isAlwaysExpanded = isAlwaysExpanded,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             sheetMaxWidth = sheetMaxWidth,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
             content = content,
         )
     }
@@ -170,7 +195,13 @@ private fun BlurBottomSheetContent(
     onDismissRequest: () -> Unit,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    headerTopPadding: Dp = 0.dp,
+    isAlwaysExpanded: Boolean = false,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    liquidGlassBackdrop: GlassBackdrop? = null,
+    contentRecordKey: Any? = null,
+    contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
     val animationProgress = remember { Animatable(0f) }
@@ -184,9 +215,11 @@ private fun BlurBottomSheetContent(
     val isDetentExpanded by remember(detentState) {
         derivedStateOf { detentState.expansionFraction > 0.001f }
     }
+    LaunchedEffect(detentState) {
+        detentState.observeNaturalHeightAndSync()
+    }
 
     val isDark = NexioTheme.isDark
-    // sheet 底色：莫奈取色跟随 surfaceContainer；非莫奈保持硬编码（暗 #1E1E1E / 亮 #F2F2F2）。
     val sheetBgColor = sheetBackgroundColor ?: if (NexioTheme.isDynamicColor) {
         NexioTheme.colorScheme.surfaceContainer
     } else if (isDark) {
@@ -194,6 +227,8 @@ private fun BlurBottomSheetContent(
     } else {
         Color(0xFFF2F2F2)
     }
+    val sheetSurfaceBackdrop = if (sheetBackgroundColor != null) null else liquidGlassBackdrop
+    val glassSheet = sheetGlassActive(sheetSurfaceBackdrop)
     val dismissThresholdPx = with(density) { 150.dp.toPx() }
     val velocityThresholdPx = with(density) { 800.dp.toPx() }
 
@@ -210,6 +245,7 @@ private fun BlurBottomSheetContent(
     LaunchedEffect(show) {
         if (show) {
             detentState.reset()
+            if (isAlwaysExpanded) detentState.setInitialExpansion(1f)
             backProgress.snapTo(0f)
             animationProgress.animateTo(
                 targetValue = 1f,
@@ -309,12 +345,11 @@ private fun BlurBottomSheetContent(
                         if (sheetHeightPx.intValue != newHeight) {
                             sheetHeightPx.intValue = newHeight
                         }
-                        detentState.updateCollapsedHeight(newHeight)
                     }
                 }
                 .imePadding()
                 .clip(sheetShape)
-                .background(sheetBgColor)
+                .then(if (glassSheet) Modifier else Modifier.background(sheetBgColor))
                 .sheetRimHighlight(isDark, 36.dp)
                 .consumeWindowInsets(PaddingValues(horizontal = horizontalGap))
                 .pointerInput(Unit) {
@@ -328,35 +363,22 @@ private fun BlurBottomSheetContent(
                     }
                 },
             content = {
-                val scrollState = rememberSheetScrollState()
-                val showButtonShadow by remember(scrollState) {
-                    derivedStateOf { scrollState.showTopBarMaterial }
-                }
-                val shadowAlpha = remember { Animatable(0f) }
-                val backdropAlpha = remember { Animatable(0f) }
-                val topBarMaterial = remember { SheetTopBarMaterial(backdropAlpha, shadowAlpha) }
-                LaunchedEffect(showButtonShadow) {
-                    val target = if (showButtonShadow) 1f else 0f
-                    val spec: AnimationSpec<Float> = if (showButtonShadow) {
-                        spring(dampingRatio = 1f, stiffness = 110f)
-                    } else {
-                        spring(dampingRatio = 1f, stiffness = 250f)
-                    }
-                    launch { shadowAlpha.animateTo(target, spec) }
-                    launch { backdropAlpha.animateTo(target, spec) }
-                }
-
-                // 录制时先铺弹窗底色，使渐进模糊底边与外壳颜色对齐。
+                // 弹窗自己的边缘状态：内容真滚到标题栏下面才亮材质，回弹也算。
+                val edge = remember { ScrollEdgeState() }
+                val topBarMaterial = rememberSheetTopBarMaterial(edge)
                 val sheetContentBackdrop = rememberLayerBackdrop(
-                    onDraw = remember(sheetBgColor) {
+                    onDraw = remember(sheetBgColor, glassSheet) {
                         {
-                            drawRect(sheetBgColor)
+                            if (!glassSheet) drawRect(sheetBgColor)
                             drawContent()
                         }
                     },
                 )
                 LaunchedEffect(sheetContentBackdrop) {
                     onSheetContentBackdropCreated?.invoke(sheetContentBackdrop)
+                }
+                val mustRecordContent = remember(contentMustRecord, edge) {
+                    { contentMustRecord?.invoke() == true || edge.overScrollPx != 0f }
                 }
 
                 // 进入动画早期挂载采样层，避开动画结束后才编译带来的卡顿。
@@ -365,26 +387,32 @@ private fun BlurBottomSheetContent(
                 LaunchedEffect(show, materialNone) {
                     if (show && !materialNone) {
                         delay(80.milliseconds)
-                        sheetBackdropMounted = true
+                        // show 变化时本次 effect 会被取消：没等到就关掉时不要再挂采样层。
+                        if (show) sheetBackdropMounted = true
                     }
                 }
 
-                val placeholderOnDraw: DrawScope.() -> Unit = remember(sheetBgColor) {
+                val placeholderOnDraw: DrawScope.() -> Unit = remember(sheetBgColor, glassSheet) {
                     {
-                        drawRect(
-                            color = sheetBgColor,
-                            topLeft = Offset(-size.width, -size.height),
-                            size = Size(size.width * 3f, size.height * 3f),
-                        )
+                        if (!glassSheet) {
+                            drawRect(
+                                color = sheetBgColor,
+                                topLeft = Offset(-size.width, -size.height),
+                                size = Size(size.width * 3f, size.height * 3f),
+                            )
+                        }
                     }
                 }
                 val placeholderBackdrop = rememberCanvasBackdrop(placeholderOnDraw)
 
                 CompositionLocalProvider(
                     LocalSheetTopBarMaterial provides topBarMaterial,
+                    LocalScrollEdgeState provides edge,
                     LocalSheetContentBackdrop provides
                         if (sheetBackdropMounted) sheetContentBackdrop else placeholderBackdrop,
                     LocalBlurBottomSheetContentExpanded provides isDetentExpanded,
+                    LocalNexioTextFieldInDialog provides true,
+                    LocalNexioSegmentedInDialog provides true,
                 ) {
                     BlurBottomSheetDragHandle(
                         onDrag = detentState::dragBy,
@@ -399,7 +427,7 @@ private fun BlurBottomSheetContent(
                         },
                     )
 
-                    // 内容区域：采样层捕获「底色 + 内容」。
+                    // 内容区域：采样层捕获「背景（玻璃）+ 内容」，顶栏按钮、渐进模糊与空白处都读这份。
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -410,11 +438,24 @@ private fun BlurBottomSheetContent(
                                     Modifier.wrapContentHeight()
                                 },
                             )
-                            .nestedScroll(scrollState.nestedScrollConnection)
-                            .sheetTopOpacityMask(84.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {
-                                    Modifier.layerBackdrop(sheetContentBackdrop)
+                                    Modifier.layerBackdrop(
+                                        sheetContentBackdrop,
+                                        recordKey = contentRecordKey,
+                                        mustRecord = mustRecordContent,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (glassSheet) {
+                                    Modifier.sheetGlassLayer(
+                                        shape = sheetShape,
+                                        cornerRadius = 36.dp,
+                                        backdrop = sheetSurfaceBackdrop,
+                                    )
                                 } else {
                                     Modifier
                                 },
@@ -429,6 +470,8 @@ private fun BlurBottomSheetContent(
                         titleBarHeight = 76.dp,
                         startAction = startAction,
                         endAction = endAction,
+                        headerTopPadding = headerTopPadding,
+                        header = header,
                     )
                 }
             },

@@ -1,6 +1,8 @@
 package com.haooz.nexioui.blurbottomsheet
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -8,37 +10,33 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigationevent.NavigationEventInfo
@@ -47,57 +45,78 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
+import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
+import com.haooz.softglass.platform.GlassRuntimeShader
 import com.haooz.softglass.platform.asComposeShader
 import com.haooz.softglass.platform.createGlassRuntimeShader
 import com.haooz.softglass.platform.isRuntimeShaderSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.G2CornerField
+import com.haooz.softglass.shape.G2CornerGeometry
+import com.haooz.softglass.shape.G2SdfCommon
 import kotlinx.coroutines.launch
 
-/** 弹窗边缘高光着色器。 */
-private const val SHEET_RIM_SHADER = """
+/** 弹窗边缘高光着色器 */
+internal val SHEET_RIM_SHADER = """
 uniform float2 uSize;
 uniform float uRadius;
+uniform float2 uExt;
+uniform float4 uBezA;
+uniform float4 uBezB;
+uniform float4 uEnds;
+uniform float4 uArc;
 uniform float uEdgePx;
 uniform float uTopAlpha;
 uniform float uBottomAlpha;
 uniform float2 uLight;
 uniform float uFlat;
-uniform float uCornerScale;
-
-float sdRoundRect(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+""" + G2SdfCommon.HELPERS_GLSL + G2CornerField.SDF_GLSL + """
+float sdShape(float2 p) {
+    float2 n;
+    return g2CornerSd(uSize * 0.5 - abs(p), n);
 }
 
-float2 normalAt(float2 p, float2 b, float r) {
+float2 normalAt(float2 p) {
     float e = 0.75;
-    float dx = sdRoundRect(p + float2(e, 0.0), b, r) - sdRoundRect(p - float2(e, 0.0), b, r);
-    float dy = sdRoundRect(p + float2(0.0, e), b, r) - sdRoundRect(p - float2(0.0, e), b, r);
-    float2 g = float2(dx, dy);
-    float len = length(g);
-    return len > 1e-5 ? g / len : float2(0.0, -1.0);
+    float dx = sdShape(p + float2(e, 0.0)) - sdShape(p - float2(e, 0.0));
+    float dy = sdShape(p + float2(0.0, e)) - sdShape(p - float2(0.0, e));
+    float len = length(float2(dx, dy));
+    return len > 1e-5 ? float2(dx, dy) / len : float2(0.0, -1.0);
 }
 
 half4 main(float2 fragCoord) {
     float2 hs = uSize * 0.5;
     float2 p = fragCoord - hs;
-    float sd = sdRoundRect(p, hs, uRadius);
+    float2 ab = hs - abs(p);
+    float edge = uEdgePx;
+    float reach = edge + 1.5;
+
+    float sd;
+    float2 n;
+    if (ab.x > uExt.x + reach) {
+        sd = -ab.y;
+        n = float2(0.0, p.y > 0.0 ? 1.0 : -1.0);
+    } else if (ab.y > uExt.y + reach) {
+        sd = -ab.x;
+        n = float2(p.x > 0.0 ? 1.0 : -1.0, 0.0);
+    } else {
+        sd = sdShape(p);
+        n = normalAt(p);
+    }
     if (sd > 0.0) {
         return half4(0.0);
     }
     float d = -sd;
-    float2 n = normalAt(p, hs, uRadius);
     float ndl = dot(n, normalize(uLight));
-    float2 qc = abs(p) - (hs - uRadius);
-    float cornerness = smoothstep(0.0, uRadius * 0.55, min(qc.x, qc.y));
-    float edge = uEdgePx * mix(1.0, uCornerScale, cornerness);
     float t = clamp(d / max(edge, 0.001), 0.0, 1.0);
     float f = 1.0 - smoothstep(uFlat, 1.0, t);
     float fromTop = p.y + hs.y;
     float fromBottom = hs.y - p.y;
-    float topAmt = 1.0 - smoothstep(uRadius * 0.35, uRadius * 1.55, fromTop);
+    float topAmt = clamp(ndl, 0.0, 1.0) * (1.0 - smoothstep(0.0, uRadius * 1.3, fromTop));
     float bottomAmt = clamp(-ndl, 0.0, 1.0) * (1.0 - smoothstep(0.0, uRadius * 1.3, fromBottom));
     float amount = topAmt * uTopAlpha + bottomAmt * uBottomAlpha;
     float a = clamp(f * amount, 0.0, 1.0);
@@ -105,119 +124,108 @@ half4 main(float2 fragCoord) {
 }
 """
 
-/** 弹窗上下方向的高光描边，直接作为画笔绘制，不建离屏层。 */
+/**
+ * 角部几何与画笔的缓存。
+ *
+ * Skiko 后端的 `makeShader()` 会在取出时把 uniform 冻结成快照，所以画笔必须在
+ * uniform 写完之后再取；半径 / 尺寸变化时重建一次，其余帧复用。
+ */
+private class SheetRimBrush(private val shader: GlassRuntimeShader) {
+    private var keyRadius = Float.NaN
+    private var keyWidth = Float.NaN
+    private var keyHeight = Float.NaN
+    private var brush: ShaderBrush? = null
+
+    fun of(radiusPx: Float, size: Size): ShaderBrush {
+        val cached = brush
+        if (cached != null && radiusPx == keyRadius &&
+            size.width == keyWidth && size.height == keyHeight
+        ) {
+            return cached
+        }
+        val geometry: G2CornerGeometry = G2CornerField.of(radiusPx, size)
+        shader.setFloatUniform("uSize", size.width, size.height)
+        shader.setFloatUniform("uRadius", radiusPx)
+        shader.setFloatUniform("uExt", geometry.extentUniform)
+        shader.setFloatUniform("uBezA", geometry.bezierAUniform)
+        shader.setFloatUniform("uBezB", geometry.bezierBUniform)
+        shader.setFloatUniform("uEnds", geometry.endsUniform)
+        shader.setFloatUniform("uArc", geometry.arcUniform)
+        val fresh = ShaderBrush(shader.asComposeShader())
+        brush = fresh
+        keyRadius = radiusPx
+        keyWidth = size.width
+        keyHeight = size.height
+        return fresh
+    }
+}
+
+/**
+ * 弹窗式面板上下方向的高光描边，直接作为画笔绘制，不建离屏层。
+ *
+ * @param animatedRadiusPx 每帧返回的圆角（px），用于形变中的面板；返回 null 时用 [cornerRadius]。
+ * @param alpha 整体不透明度，形变面板用它淡出。
+ */
 @Composable
-internal fun Modifier.sheetRimHighlight(isDark: Boolean, cornerRadius: Dp): Modifier {
+fun Modifier.sheetRimHighlight(
+    isDark: Boolean,
+    cornerRadius: Dp,
+    animatedRadiusPx: (() -> Float)? = null,
+    alpha: () -> Float = { 1f },
+): Modifier {
     if (!isRuntimeShaderSupported()) return this
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.toPx() }
     val edgePx = with(density) { 2.2.dp.toPx() }
     val flat = if (isDark) 0f else 0.45f
-    val cornerScale = 1f
-    val topAlpha = if (isDark) 0.28f else 1f
-    val bottomAlpha = if (isDark) 0.09f else 0.55f
-    val shader = remember(radiusPx, edgePx, topAlpha, bottomAlpha, flat, cornerScale) {
+    val topAlpha = if (isDark) 0.24f else 1f
+    val bottomAlpha = if (isDark) 0.14f else 0.82f
+    // 半径是 uniform，编译期只依赖光学参数。
+    val shader = remember(edgePx, topAlpha, bottomAlpha, flat) {
         createGlassRuntimeShader(SHEET_RIM_SHADER).apply {
-            setFloatUniform("uRadius", radiusPx)
             setFloatUniform("uEdgePx", edgePx)
             setFloatUniform("uTopAlpha", topAlpha)
             setFloatUniform("uBottomAlpha", bottomAlpha)
             setFloatUniform("uLight", 0f, -1f)
             setFloatUniform("uFlat", flat)
-            setFloatUniform("uCornerScale", cornerScale)
         }
     }
-    val brush = remember(shader) { ShaderBrush(shader.asComposeShader()) }
+    val rim = remember(shader) { SheetRimBrush(shader) }
     return this.drawWithContent {
         drawContent()
-        shader.setFloatUniform("uSize", size.width, size.height)
-        drawRect(brush = brush)
+        val radius = animatedRadiusPx?.invoke() ?: radiusPx
+        drawRect(brush = rim.of(radius, size), alpha = alpha().coerceIn(0f, 1f))
     }
 }
 
-/** 内容顶部随滚动渐隐的遮罩。 */
-internal fun Modifier.sheetTopOpacityMask(
-    height: Dp,
-    strength: () -> Float,
-): Modifier = graphicsLayer {
-    compositingStrategy = CompositingStrategy.Offscreen
-}.drawWithCache {
-    val maskHeight = height.toPx()
-    val stops = arrayOf(
-        0f to Color.White.copy(alpha = 0.85f),
-        0.45f to Color.White.copy(alpha = 0.55f),
-        0.7f to Color.White.copy(alpha = 0.32f),
-        0.85f to Color.White.copy(alpha = 0.14f),
-        0.93f to Color.White.copy(alpha = 0.05f),
-        1f to Color.Transparent,
-    )
-    val brush = Brush.verticalGradient(
-        colorStops = stops,
-        startY = 0f,
-        endY = maskHeight,
-    )
-    onDrawWithContent {
-        drawContent()
-        val progress = strength().coerceIn(0f, 1f)
-        if (progress > 0f) {
-            drawRect(
-                brush = brush,
-                size = Size(size.width, maskHeight),
-                alpha = progress,
-                blendMode = BlendMode.DstOut,
-            )
-        }
-    }
-}
 
 /**
- * 弹窗内容的累计滚动状态。
+ * 弹窗标题栏材质：判据来自弹窗自己的 [ScrollEdgeState]。
  *
- * 向下滚动为负、回到顶部归零；顶部下拉时另记一份越界量，用于驱动顶栏材质。
+ * **内容里的滚动容器必须写 `Modifier.scrollEdge(state)`**（接上 `LocalScrollEdgeState`），
+ * 否则材质永远不出现且不报错。判据与全站一致：真滚到标题栏下面、或被向上顶出边缘才算，往下拉不算。
  */
-internal class SheetScrollState {
-
-    var contentOffset by mutableFloatStateOf(0f)
-        private set
-
-    var overScrollOffset by mutableFloatStateOf(0f)
-        private set
-
-    val showTopBarMaterial: Boolean
-        get() = contentOffset < 0f || overScrollOffset < 0f
-
-    val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
-
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
-            if (available.y < 0f) overScrollOffset = available.y
-            return Offset.Zero
-        }
-
-        override fun onPostScroll(
-            consumed: Offset,
-            available: Offset,
-            source: NestedScrollSource,
-        ): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
-            contentOffset += consumed.y
-            return Offset.Zero
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
-    }
-}
-
 @Composable
-internal fun rememberSheetScrollState(): SheetScrollState = remember { SheetScrollState() }
+internal fun rememberSheetTopBarMaterial(edge: ScrollEdgeState): SheetTopBarMaterial {
+    val thresholdPx = with(LocalDensity.current) { TopBarMaterialThreshold.toPx() }
+    val showMaterial by remember(edge, thresholdPx) {
+        derivedStateOf { edge.isUnderEdge(thresholdPx) }
+    }
+    val shadowAlpha = remember { Animatable(0f) }
+    val backdropAlpha = remember { Animatable(0f) }
+    val material = remember(shadowAlpha, backdropAlpha) { SheetTopBarMaterial(backdropAlpha, shadowAlpha) }
+    LaunchedEffect(showMaterial) {
+        val target = if (showMaterial) 1f else 0f
+        val spec: AnimationSpec<Float> = if (showMaterial) {
+            spring(dampingRatio = 1f, stiffness = 110f)
+        } else {
+            spring(dampingRatio = 1f, stiffness = 250f)
+        }
+        launch { shadowAlpha.animateTo(target, spec) }
+        launch { backdropAlpha.animateTo(target, spec) }
+    }
+    return material
+}
 
 /** 返回手势状态；宿主未提供返回分发器时只保留点击外部关闭。 */
 internal class BlurBottomSheetBackState(
@@ -271,8 +279,9 @@ internal fun BlurBottomSheetDragHandle(
     onDragStopped: suspend (Float) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val pressScale = remember { Animatable(1f) }
-    val pressWidth = remember { Animatable(45f) }
+    val density = LocalDensity.current
+    // 缩放与宽度共用一条按压进度：动画期间每帧只写一次状态，宽度改在测量期读取。
+    val pressProgress = remember { Animatable(0f) }
     var isPressing by remember { mutableStateOf(false) }
     val handleShape = remember { ContinuousRoundedRectangle(2.dp) }
 
@@ -286,18 +295,12 @@ internal fun BlurBottomSheetDragHandle(
                     while (true) {
                         awaitFirstDown(requireUnconsumed = false)
                         isPressing = true
-                        scope.launch {
-                            launch { pressScale.animateTo(1.15f, tween(100)) }
-                            launch { pressWidth.animateTo(55f, tween(100)) }
-                        }
+                        scope.launch { pressProgress.animateTo(1f, tween(100)) }
                         while (awaitPointerEvent().changes.any { it.pressed }) {
                             // 持续跟踪直到把手抬起。
                         }
                         isPressing = false
-                        scope.launch {
-                            launch { pressScale.animateTo(1f, tween(150)) }
-                            launch { pressWidth.animateTo(45f, tween(150)) }
-                        }
+                        scope.launch { pressProgress.animateTo(0f, tween(150)) }
                     }
                 }
             }
@@ -311,9 +314,16 @@ internal fun BlurBottomSheetDragHandle(
     ) {
         Box(
             modifier = Modifier
-                .width(pressWidth.value.dp)
+                .layout { measurable, constraints ->
+                    // 45 → 55dp 在测量期读进度：动画只触发重排，不再逐帧重组把手。
+                    val widthPx = with(density) { (45f + 10f * pressProgress.value).dp.roundToPx() }
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+                    )
+                    layout(widthPx, placeable.height) { placeable.place(0, 0) }
+                }
                 .height(4.dp)
-                .graphicsLayer { scaleY = pressScale.value }
+                .graphicsLayer { scaleY = 1f + 0.15f * pressProgress.value }
                 .clip(handleShape)
                 .background(
                     NexioTheme.colorScheme.onSurfaceVariantSummary.copy(
@@ -325,10 +335,12 @@ internal fun BlurBottomSheetDragHandle(
 }
 
 /**
- * 弹窗顶部渐隐底色与标题栏。
+ * 弹窗顶部渐隐与标题栏。
  *
  * @param titleBarHeight 标题栏固定高度，保证有无操作按钮时标题都垂直居中。
  * @param titleBarModifier 附加到标题栏（不含渐变层）的修饰符，用于平板版的水平避让。
+ * @param headerTopPadding 标题栏与 [header] 之间的竖向间距；0 表示两者紧贴。
+ * @param header 标题栏下方的常驻内容（如分段控件）
  */
 @Composable
 internal fun BlurBottomSheetHeader(
@@ -338,48 +350,81 @@ internal fun BlurBottomSheetHeader(
     titleBarModifier: Modifier = Modifier,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    headerTopPadding: Dp = 0.dp,
+    header: (@Composable () -> Unit)? = null,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(titleBarHeight)
-            .zIndex(1f)
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to sheetBgColor,
-                        0.2f to sheetBgColor.copy(alpha = 0.95f),
-                        0.5f to sheetBgColor.copy(alpha = 0.8f),
-                        0.8f to sheetBgColor.copy(alpha = 0.45f),
-                        1.0f to sheetBgColor.copy(alpha = 0f),
-                    ),
-                ),
-            ),
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(titleBarHeight)
-            .then(titleBarModifier)
-            .zIndex(2f),
-    ) {
-        NexioText(
-            text = title,
-            modifier = Modifier.align(Alignment.Center),
-            fontSize = NexioTheme.textStyles.title4.fontSize,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            color = NexioTheme.colorScheme.onSurface,
-        )
-        if (startAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                startAction()
+    Box(modifier = Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        // 糊带高度跟着顶栏实际高度走：标题栏 + header，末尾留 8dp 淡出。
+        var titleBlockHeightPx by remember { mutableIntStateOf(0) }
+        val bandHeight = with(density) {
+            (if (titleBlockHeightPx > 0) titleBlockHeightPx.toDp() else titleBarHeight) + 8.dp
+        }
+        // 采样层复用弹窗已有的那份；渐进模糊自身带降级，这里不再另写兜底。
+        val contentBackdrop = LocalSheetContentBackdrop.current
+        val topBarMaterial = LocalSheetTopBarMaterial.current
+        if (contentBackdrop != null) {
+            ProgressiveBlurTopBar(
+                backdrop = contentBackdrop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bandHeight)
+                    .zIndex(1f)
+                    // 滚动到标题栏下面才亮：在绘制期读 alpha，动画期间不重组整个弹窗。
+                    .graphicsLayer { alpha = topBarMaterial.backdropAlpha },
+                height = bandHeight,
+                tintColor = sheetBgColor,
+                useFakeProgressiveBlur = false,
+            ) {
             }
         }
-        if (endAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                endAction()
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f)
+                .onSizeChanged { titleBlockHeightPx = it.height },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(titleBarHeight)
+                    .then(titleBarModifier),
+            ) {
+                NexioText(
+                    text = title,
+                    modifier = Modifier.align(Alignment.Center),
+                    fontSize = NexioTheme.textStyles.title4.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    color = NexioTheme.colorScheme.onSurface,
+                )
+                if (startAction != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                        startAction()
+                    }
+                }
+                if (endAction != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                        endAction()
+                    }
+                }
+            }
+            if (header != null) {
+                // 用 layout 而不是 Spacer：headerTopPadding 允许为负（把滑块往上收紧），
+                // Spacer 的高度不能是负数。这里把它换算成「子项高度 +dy、起点也下移 dy」，
+                // dy < 0 时高度同步变矮，父级让位高度才会跟着减，不会在底部留下空档。
+                Box(
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val dy = headerTopPadding.roundToPx()
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, (placeable.height + dy).coerceAtLeast(0)) {
+                            placeable.place(0, dy)
+                        }
+                    },
+                ) {
+                    header()
+                }
             }
         }
     }

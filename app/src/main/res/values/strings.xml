@@ -98,4 +98,23 @@
 
     <string name="credit_title">参考项目</string>
     <string name="credit_project">WuDi-ZhanShen / RotationControler</string>
+
+    <!-- 致谢 -->
+    <string name="thanks_nexioschedule">感谢 NexioSchedule</string>
+    <string name="thanks_nexioschedule_summary">设置页的组件与下拉处理参考了它</string>
+    <string name="open_link_failed">没有可以打开网页的应用</string>
+
+    <!-- 检测更新（GitHub Releases） -->
+    <string name="check_update">检测更新</string>
+    <string name="check_update_running">正在检测…</string>
+    <string name="version_current">当前版本 %1$s</string>
+    <string name="version_unknown">当前版本未知</string>
+    <string name="update_latest">已是最新版本（%1$s）</string>
+    <string name="update_available">发现新版本 %1$s（当前 %2$s），点一下打开下载页</string>
+    <string name="update_no_release">GitHub 上还没有发布过版本</string>
+    <string name="update_failed_network">连不上 GitHub，检查一下网络再试</string>
+    <string name="update_failed_rate">GitHub 接口被限流了，过一会儿再试</string>
+    <string name="update_failed_http">GitHub 返回了 HTTP %1$d</string>
+    <string name="update_failed_parse">GitHub 的响应看不懂</string>
+    <string name="update_failed_no_version">读不到当前版本</string>
 </resources>

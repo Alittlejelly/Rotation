@@ -1,69 +1,38 @@
 package com.smalljelly.jellyrotation
 
-import androidx.compose.foundation.layout.navigationBars
-import android.os.Build
-import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
-import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
-import com.haooz.nexioui.dropdown.DropdownMaskMode
-import com.haooz.nexioui.dropdown.DropdownPanelDragSelectState
-import com.haooz.nexioui.dropdown.OverlayDropdownPopup
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.basic.ArrowUpDown
-import com.haooz.nexioui.overlaydialog.NexioPopupHost
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
-import kotlin.math.roundToInt
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 
 /** 设置页要显示的全部状态。由 MainActivity 在 onResume 与每次操作后重算。 */
 data class SettingsState(
@@ -76,6 +45,14 @@ data class SettingsState(
     val batteryWhitelisted: Boolean = false,
     val iconHidden: Boolean = false,
     val message: String? = null,
+    /** 当前安装的 versionName，显示在底部并用于比对。 */
+    val currentVersion: String = "",
+    /** 「检测更新」正在跑，按钮置灰。 */
+    val checkingUpdate: Boolean = false,
+    /** 上一次检测的结论，直接显示给用户；null = 还没查过。 */
+    val updateText: String? = null,
+    /** 检测到新版本时的 Release 页面；非空时按钮变成「打开下载页」。 */
+    val updateUrl: String? = null,
 )
 
 /** 设置页能触发的动作。 */
@@ -89,45 +66,26 @@ sealed interface SettingsAction {
     data object AddTile : SettingsAction
     data object HideIcon : SettingsAction
     data object OpenCredit : SettingsAction
-}
-
-/**
- * 锚点画在弹层**之上**用的中转。
- *
- * 下拉面板由 Scaffold 的 `popupHost` 槽绘制，那一层永远盖在页面内容上，
- * 所以画在行里的锚点一定会被面板压住。这里把锚点的内容与窗口位置提到页面级，
- * 由 `popupHost` 在 [NexioPopupHost] 之后再画一遍 —— 面板就在锚点下层了。
- */
-private class AnchorOverlay {
-    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
-    var offset by mutableStateOf(IntOffset.Zero)
+    data object OpenNexioSchedule : SettingsAction
+    data object CheckUpdate : SettingsAction
+    data object OpenUpdatePage : SettingsAction
 }
 
 /**
  * 设置页，组件全部来自 NexioUI：
- * 折叠顶栏 [CollapsibleTopAppBar]、[Card]、[BasicComponent]、[SmallTitle]、[Switch]。
+ * 折叠顶栏 [NexioTopBar]、[Card]、[BasicComponent]、[SmallTitle]、[Switch]、
+ * 以及 [OptionDropdownMenu]（玻璃下拉）。
  */
 @Composable
 fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
     val topBarState = rememberNexioTopBarState()
     val backdrop = rememberLayerBackdrop()
     val colors = NexioTheme.colorScheme
-    val anchorOverlay = remember { AnchorOverlay() }
 
     Scaffold(
         containerColor = colors.background,
         // 顶栏盖在内容上（渐进模糊需要内容从屏幕顶端铺到底）
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-        // 弹层宿主：先画面板，再把锚点画在它上面（顺序即层级）
-        popupHost = {
-            Box(Modifier.fillMaxSize()) {
-                NexioPopupHost()
-                val content = anchorOverlay.content
-                if (content != null) {
-                    Box(Modifier.offset { anchorOverlay.offset }) { content() }
-                }
-            }
-        },
         topBar = {
             NexioTopBar(
                 state = topBarState,
@@ -189,11 +147,9 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                         BackendDropdownRow(
                             title = stringResource(R.string.backend_current),
                             summary = stringResource(backendSummaryRes(state.backend)),
-                            value = stringResource(backendLabelRes(state.backend)),
                             options = BACKENDS.map { stringResource(backendLabelRes(it)) },
                             selectedIndex = BACKENDS.indexOf(state.backend),
                             backdrop = backdrop,
-                            anchorOverlay = anchorOverlay,
                             onSelect = { index ->
                                 onAction(SettingsAction.SelectBackend(BACKENDS[index]))
                             },
@@ -284,8 +240,13 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
                             summary = stringResource(R.string.credit_project),
                             onClick = { onAction(SettingsAction.OpenCredit) },
                         )
+                        SettingRow(
+                            title = stringResource(R.string.thanks_nexioschedule),
+                            summary = stringResource(R.string.thanks_nexioschedule_summary),
+                            onClick = { onAction(SettingsAction.OpenNexioSchedule) },
+                        )
+                        UpdateRow(state = state, onAction = onAction)
                     }
-
 
                 Spacer(
                     Modifier.height(
@@ -295,6 +256,33 @@ fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 「其他」里的检测更新行：标题固定是「检测更新」，副标题随状态换。
+ *
+ * 平时副标题是当前版本，点一下请求 GitHub Releases；查到新版本后副标题变成
+ * 「发现新版本 x（当前 y），点一下打开下载页」，再点直接落到 Release 页面。
+ */
+@Composable
+private fun UpdateRow(state: SettingsState, onAction: (SettingsAction) -> Unit) {
+    val hasUpdate = state.updateUrl != null
+    val summary = when {
+        state.checkingUpdate -> stringResource(R.string.check_update_running)
+        state.updateText != null -> state.updateText
+        state.currentVersion.isNotEmpty() ->
+            stringResource(R.string.version_current, state.currentVersion)
+        else -> stringResource(R.string.version_unknown)
+    }
+
+    SettingRow(
+        title = stringResource(R.string.check_update),
+        summary = summary,
+        enabled = !state.checkingUpdate,
+        onClick = {
+            onAction(if (hasUpdate) SettingsAction.OpenUpdatePage else SettingsAction.CheckUpdate)
+        },
+    )
 }
 
 /** 顶部「应用 + 当前状态」概览卡。 */
@@ -375,152 +363,44 @@ private fun SettingRow(
 }
 
 /**
- * 「执行方式」行：右侧胶囊（anchor）是下拉锚点，面板从胶囊里长开。
+ * 「执行方式」行：一行 [OptionDropdownMenu]，右侧是「当前值 + 上下箭头」的玻璃胶囊。
  *
- * 这里刻意只保留**一份**锚点文案，并且不去对齐面板的动画时间线：
- * 展开时锚点朝**左下**让开并完全淡出（面板正好从它原来那块区域长开），
- * 收起时同一条曲线倒放，胶囊走回原位并淡回来 —— 不需要精确换算透明度交叉，
- * 也就不会出现重影或亮度跳变。
+ * 写法与 NexioSchedule 的 `OverlayDropdownMenu` 完全一致（NexioUI 0.1.5 已把它上游化）：
+ * 触发区是 BasicComponent 的 endActions，面板由库测出的触发区尺寸原位长开，
+ * 收起态文案由 `collapseContent` 在面板里画 —— 展开期间触发区整体置透明，
+ * 两者不会同帧出现，所以没有重影；预见式返回的进度也由库直接接给面板，
+ * 不再需要页面级的中转浮层。
  *
- * `collapseSize` + `anchorOffsetX/Y = 0` 保证面板缩回的落点就是胶囊本身，
- * 收起时不会出现“落在一旁”的错位。
- *
- * 次要文案刻意不加任何效果：展开时左侧那行应该保持清晰。
+ * 次要文案（summary）保持清晰：展开时左侧那行不该跟着变。
  */
 @Composable
 private fun BackendDropdownRow(
     title: String,
     summary: String,
-    value: String,
     options: List<String>,
     selectedIndex: Int,
     backdrop: LayerBackdrop,
-    anchorOverlay: AnchorOverlay,
     onSelect: (Int) -> Unit,
 ) {
-    val colors = NexioTheme.colorScheme
-    var showMenu by remember { mutableStateOf(false) }
-    var anchorSize by remember { mutableStateOf(IntSize.Zero) }
-    // 预见式返回手势进度（0 = 没在滑，1 = 手指把面板完全拉回胶囊）。
-    // 手势期间锚点由它驱动，面板走到哪、胶囊就退回哪。
-    var backDrag by remember { mutableFloatStateOf(0f) }
-
-    // 唯一驱动：菜单开 / 合。不去读库的 fraction —— 那个只在展开时有意义，
-    // 收起时还得靠 dismissed 补边界，反而容易做出跳变。
-    val follow = animateFloatAsState(
-        targetValue = if (showMenu) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
-        label = "anchorFollow",
-    )
-
-    // 锚点：向**左下**轻微位移 + 完全淡出 + 一点点缩小。
-    // 面板从右下往上长开、覆盖胶囊原本的位置，胶囊往左下让开并被吃掉，
-    // 收起时同一条曲线倒放，胶囊走回原位并淡回来。
-    // 手指做预见式返回时再用 backDrag 抵消：面板被拉回多少，胶囊就回到哪一步。
-    val fade = Modifier.graphicsLayer {
-        val p = follow.value * (1f - backDrag)
-        alpha = 1f - p
-        translationX = -5.dp.toPx() * p
-        translationY = 5.dp.toPx() * p
-        val s = 1f - 0.04f * p
-        scaleX = s
-        scaleY = s
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val r = p * 2f * density
-            renderEffect = if (r > 0.1f) BlurEffect(r, r, TileMode.Clamp) else null
-        }
-    }
-
-    /** 胶囊内容：全程只有这一份文案（面板收起态里不再复制一份）。 */
-    @Composable
-    fun anchorContent() {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            NexioText(
-                text = value,
-                fontSize = 14.sp,
-                color = colors.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.width(6.dp))
-            // 上下双箭头 = 这是下拉选择，不是跳转（库自带图标，和 batterydata 一致）
-            Icon(
-                imageVector = NexioIcons.Basic.ArrowUpDown,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = colors.onSurfaceVariantSummary,
-            )
-        }
-    }
-
-    BasicComponent(
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        endActions = {
-            Box {
-                // 行里这份只做占位：透明、不绘制，尺寸就是锚点尺寸，
-                // 顺便把窗口坐标报给 popupHost，让真正的那份画在面板之上
-                Box(
-                    modifier = Modifier
-                        .onGloballyPositioned {
-                            anchorSize = it.size
-                            val p = it.positionInWindow()
-                            anchorOverlay.offset = IntOffset(p.x.roundToInt(), p.y.roundToInt())
-                        }
-                        .alpha(0f),
-                ) {
-                    anchorContent()
-                }
-                SideEffect {
-                    anchorOverlay.content = {
-                        Box(modifier = Modifier.then(fade)) { anchorContent() }
-                    }
-                }
-                OverlayDropdownPopup(
-                    entry = remember(selectedIndex, options) {
-                        DropdownEntry(
-                            items = options.mapIndexed { index, label ->
-                                DropdownItem(
-                                    text = label,
-                                    selected = index == selectedIndex,
-                                    onClick = { onSelect(index) },
-                                )
-                            },
-                        )
-                    },
-                    show = showMenu,
-                    onDismiss = { showMenu = false },
-                    onDismissFinished = {},
-                    // 预见式返回：手感期间由手指驱动，取消/完成后回到 0
-                    onBackProgress = { backDrag = it },
-                    // 按住面板上下滑就连续切换，松手才落定（跟手滑选）
-                    dragSelectState = remember {
-                        DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
-                    },
-                    maxHeight = null,
-                    dropdownColors = menuDropdownColors(),
-                    renderInRootScaffold = true,
-                    liquidGlassBackdrop = backdrop,
-                    // 收起态玻璃矩形 = 胶囊实测尺寸，交接时看不出位移
-                    collapseSize = anchorSize.takeIf { it.width > 0 && it.height > 0 },
-                    // 刻意**不传** collapseContent：收起态里不放第二份文案，
-                    // 那是“重影”唯一可能的来源。玻璃矩形照样从胶囊尺寸缩回，
-                    // 文字只有页面上的这一份，靠透明度交叉完成交接。
-                    anchorOffsetX = 0.dp,
-                    anchorOffsetY = 0.dp,
+    OptionDropdownMenu(
+        entry = DropdownEntry(
+            items = options.mapIndexed { index, label ->
+                DropdownItem(
+                    text = label,
+                    selected = index == selectedIndex,
+                    onClick = { onSelect(index) },
                 )
-            }
-        },
-        onClick = { showMenu = true },
-    ) {
-        NexioText(
-            text = title,
-            color = colors.onSurfaceContainer,
-            style = NexioTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium),
-        )
-        NexioText(
-            text = summary,
-            color = colors.onSurfaceVariantSummary,
-            style = NexioTheme.textStyles.body2,
-        )
-    }
+            },
+        ),
+        title = title,
+        summary = summary,
+        // 与其它设置行同一套内边距，行高才对得上
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        // 面板是玻璃，条目再铺实色会在玻璃上切出小方块（同 NexioSchedule 的 liquidGlassDropdownColors）
+        dropdownColors = menuDropdownColors(),
+        collapseOnSelection = true,
+        liquidGlassBackdrop = backdrop,
+    )
 }
 
 @Composable

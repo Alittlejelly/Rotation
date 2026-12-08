@@ -10,6 +10,7 @@ import com.haooz.softglass.glass.GlassFill
 import com.haooz.softglass.glass.GlassTone
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.glass.ThemeFill
+import com.haooz.softglass.liquidClear
 import com.haooz.softglass.surfaceAlpha
 import com.haooz.softglass.tuning
 
@@ -21,7 +22,7 @@ enum class NexioMaterialLevel {
     /** 柔光玻璃：完整折射 + 方向光。 */
     Soft,
 
-    /** 液态玻璃：与柔光一致，只把折射换成液态位移场，模糊压低一档。 */
+    /** 液态玻璃：折射换液态位移场、调色走清透口径，模糊压低一档。 */
     Liquid,
 
     /** 清透磨砂：无折射、无边光。 */
@@ -54,17 +55,11 @@ object NexioMaterial {
     /** 弹出面板展开态采样模糊半径（dp）。 */
     fun glassPanelBlurDp(): Float = glassLevel.tuning().panelBlurDp
 
-    /**
-     * 对话框 / 贴底弹窗采样模糊半径（dp）。
-     *
-     * 应用可以在设置页按自己的材质档覆盖：库自带的档位只有 12 / 8 / 12dp，
-     * 三档几乎看不出差别；把 [dialogBlurDpOverride] 设成应用自己的值，
-     * 弹窗才会跟着设置页一起变。null 表示用档位默认值。
-     */
-    var dialogBlurDpOverride: Float? by mutableStateOf(null)
-
     /** 对话框 / 贴底弹窗采样模糊半径（dp）。 */
-    fun glassDialogBlurDp(): Float = dialogBlurDpOverride ?: glassLevel.tuning().dialogBlurDp
+    fun glassDialogBlurDp(): Float = glassLevel.tuning().dialogBlurDp
+
+    /** 底部弹层背景采样模糊半径（dp）。 */
+    fun glassSheetBlurDp(): Float = glassLevel.tuning().sheetBlurDp
 
     /** 玻璃材质总开关。 */
     fun glassEffectsEnabled(): Boolean = glassLevel.tuning().glassEffectsEnabled
@@ -106,7 +101,12 @@ object NexioMaterial {
         tone: GlassTone = BrightTone,
     ): SoftGlassStyle {
         val resolved = base.copy(fill = fill, tone = tone).filled(isDark)
-        val glass = resolved.copy(liquidRefraction = isLiquid())
+        // liquidClear 必须排在 filled 之后：基调会把调色字段写回柔光档的值
+        val glass = if (isLiquid()) {
+            resolved.copy(liquidRefraction = true).liquidClear()
+        } else {
+            resolved
+        }
         return if (isSoft() || isLiquid()) {
             glass
         } else {

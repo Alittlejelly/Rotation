@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -17,30 +18,46 @@ android {
         // 33 = Android 13：SoftGlass / NexioUI 的渐进模糊依赖 RuntimeShader，从 13 才有。
         minSdk = 33
         targetSdk = 37
-        versionCode = 201
-        versionName = "2.0.1"
+        versionCode = 202
+        versionName = "2.0.2"
     }
 
-    // 调试签名密钥放在工程目录里，方便打包和本地安装；不存在时回退到系统默认调试签名。
-    // 正式发布请换成你自己的密钥（不要用这个）。
-    val localDebugKeystore = rootProject.file("keystore/debug.jks")
+    // 签名：口令与别名放在 keystore/keystore.properties（整个 keystore/ 目录不入库），
+    // 不写进这个会提交的文件里。文件缺失时：debug 用 AGP 默认调试签名，release 不签名
+    // （assembleRelease 仍能跑通，只是产出 app-release-unsigned.apk）。
+    val keystorePropsFile = rootProject.file("keystore/keystore.properties")
+    val keystoreProps = Properties()
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { stream -> keystoreProps.load(stream) }
+    }
+    val storePath = keystoreProps.getProperty("storeFile")
+    val signingStore = if (storePath != null) rootProject.file(storePath) else null
+    val hasSigningKey = signingStore != null && signingStore.exists()
+
     signingConfigs {
-        getByName("debug") {
-            if (localDebugKeystore.exists()) {
-                storeFile = localDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+        val store = signingStore
+        if (hasSigningKey && store != null) {
+            create("jelly") {
+                storeFile = store
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                // minSdk 33，v2/v3 足够；关掉 v1 少一次全包摘要
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
 
     buildTypes {
+        getByName("debug") {
+            // 和 release 用同一把密钥：两者才能互相覆盖安装
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("jelly")
+        }
         release {
             // 这样 assembleRelease 产出的包可以直接安装
-            if (localDebugKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("debug")
-            }
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("jelly")
             optimization {
                 enable = true
                 // 刻意不设 packageScope。

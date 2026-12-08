@@ -105,8 +105,18 @@ class MainActivity : ComponentActivity() {
             batteryWhitelisted = RotationController.isIgnoringBatteryOptimizations(this),
             iconHidden = hidden,
             message = ui.message,
+            currentVersion = appVersionName(),
+            // 检测更新的结果不属于「系统状态」，重算时原样带过去
+            checkingUpdate = ui.checkingUpdate,
+            updateText = ui.updateText,
+            updateUrl = ui.updateUrl,
         )
     }
+
+    /** 包里声明的 versionName；取不到时给空串，界面上退化成「当前版本未知」。 */
+    private fun appVersionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull().orEmpty()
 
     private fun refresh() {
         ui = snapshot()
@@ -205,6 +215,13 @@ class MainActivity : ComponentActivity() {
             SettingsAction.HideIcon -> hideIcon()
 
             SettingsAction.OpenCredit -> openCredit()
+
+            SettingsAction.OpenNexioSchedule -> openUrl(NEXIO_SCHEDULE_URL)
+
+            SettingsAction.CheckUpdate -> checkUpdate()
+
+            // 已经查到新版本时按钮直接变成「打开下载页」，没得开就什么也不做
+            SettingsAction.OpenUpdatePage -> ui.updateUrl?.let(::openUrl)
         }
     }
 
@@ -229,11 +246,51 @@ class MainActivity : ComponentActivity() {
         RotationController.ToggleResult.Reason.ROOT_NO_EFFECT -> R.string.tile_root_no_effect
     }
 
-    private fun openCredit() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(CREDIT_URL))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(intent) }.onFailure { say(R.string.credit_project) }
+    /**
+     * 「检测更新」：取 GitHub Releases 的最新正式版，和本地 versionName 比。
+     *
+     * 请求走 [worker]，结果回主线程写进 [ui]：有新版本就把 Release 页面存进
+     * `updateUrl`，页脚按钮随之变成「打开下载页」。
+     */
+    private fun checkUpdate() {
+        if (ui.checkingUpdate) return
+        ui = ui.copy(checkingUpdate = true, updateText = null, updateUrl = null)
+        val version = appVersionName()
+        worker.execute {
+            val result = UpdateChecker.check(version)
+            runOnUiThread {
+                ui = ui.copy(
+                    checkingUpdate = false,
+                    updateText = updateMessage(result, version),
+                    updateUrl = (result as? UpdateChecker.Result.Newer)?.url,
+                )
+            }
+        }
     }
+
+    /** 把检测结果翻成一行文案。 */
+    private fun updateMessage(result: UpdateChecker.Result, version: String): String = when (result) {
+        is UpdateChecker.Result.Newer -> getString(R.string.update_available, result.tag, version)
+        is UpdateChecker.Result.Latest -> getString(R.string.update_latest, result.tag)
+        UpdateChecker.Result.NoRelease -> getString(R.string.update_no_release)
+        is UpdateChecker.Result.Failed -> when (result.reason) {
+            UpdateChecker.Reason.NETWORK -> getString(R.string.update_failed_network)
+            UpdateChecker.Reason.RATE_LIMITED -> getString(R.string.update_failed_rate)
+            UpdateChecker.Reason.HTTP ->
+                getString(R.string.update_failed_http, result.httpCode ?: 0)
+            UpdateChecker.Reason.PARSE -> getString(R.string.update_failed_parse)
+            UpdateChecker.Reason.NO_VERSION -> getString(R.string.update_failed_no_version)
+        }
+    }
+
+    /** 用系统浏览器 / 浏览器类应用打开一个网页。 */
+    private fun openUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }.onFailure { say(R.string.open_link_failed) }
+    }
+
+    private fun openCredit() = openUrl(CREDIT_URL)
 
     private fun allowBackground() {
         if (RotationController.isIgnoringBatteryOptimizations(this)) {
@@ -275,6 +332,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val CREDIT_URL = "https://github.com/WuDi-ZhanShen/RotationControler"
+        private const val NEXIO_SCHEDULE_URL = "https://github.com/HaoZai000/NexioSchedule"
     }
 }
 

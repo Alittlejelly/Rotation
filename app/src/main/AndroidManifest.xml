@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 「检测更新」读 GitHub Releases；只在用户点按钮时用 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!--
       锁定方向用无障碍服务挂一个系统级方向窗口（TYPE_ACCESSIBILITY_OVERLAY），

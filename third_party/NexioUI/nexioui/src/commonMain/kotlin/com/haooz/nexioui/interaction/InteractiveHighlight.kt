@@ -23,14 +23,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * 按压跟手高光。
- *
- * 只观察指针，不消费事件；以按下位置为点光源画一团柔和光效（与 Slider 同一套光照：
- * Lambert 漫反射 + 环境光，固定设备像素半径，按下展开、熄灭再扩散）。
- * 所有按压高光（含 Slider）共用这一份绘制实现。
+ * 按压跟手高光：只观察指针不消费事件；以按下点为光源做 Lambert 漫反射 + 环境光，固定设备像素半径，按下展开、熄灭扩散。所有按压高光共用本实现。
  *
  * @param animationScope 驱动高光与回弹动画的作用域。
  * @param position 将手指位置映射到绘制坐标系。
+ * @param positionOverride 非空时完全接管光斑位置（共享手势 / 跨层绘制用）。
  * @param radiusScale 光斑半径倍率（绘制期读取）。
  * @param radiusBaseDp 光斑最终半径；null 时取 Slider 的固定 500px。
  * @param pressProgressOverride 由外部状态驱动按压进度；非 null 时忽略自身手势。
@@ -39,6 +36,7 @@ import kotlinx.coroutines.launch
 class InteractiveHighlight(
     val animationScope: CoroutineScope,
     val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
+    val positionOverride: (() -> Offset)? = null,
     val radiusScale: () -> Float = { 1f },
     val radiusBaseDp: Dp? = null,
     val pressProgressOverride: (() -> Float)? = null,
@@ -119,28 +117,30 @@ class InteractiveHighlight(
      * 在绘制阶段画当前光效。Slider 这类需要把光效扣在自身内容之上的组件可直接调用，
      * 其余组件用 [modifier] 即可。
      */
-    fun drawHighlight(scope: DrawScope) = with(scope) {
-        val progress = pressProgressOverride?.invoke() ?: pressProgressAnimation.value
-        if (progress <= 0f) {
-            releasing = false
-            return
-        }
+    fun drawHighlight(scope: DrawScope) {
+        with(scope) {
+            val progress = pressProgressOverride?.invoke() ?: pressProgressAnimation.value
+            if (progress <= 0f) {
+                releasing = false
+                return
+            }
 
-        // 显式给了基准的控件沿用原口径：基准 × 1.5；没给的走 Slider 的固定 500px
-        val end = ((radiusBaseDp?.toPx()?.times(1.5f)) ?: DEFAULT_END_RADIUS_PX) * radiusScale()
-        val start = end * START_RADIUS_RATIO
-        val radius = start + (end - start) * progress +
-            if (releasing) 2f * end * (1f - progress) else 0f
-        // 手势层与绘制层的原点可能不同（玻璃阴影 / padding），夹回自身范围内
-        val raw = position(size, positionAnimation.value)
-        val light = Offset(raw.x.coerceIn(0f, size.width), raw.y.coerceIn(0f, size.height))
-        val shader = shader ?: return
-        val intensity = (if (isDark()) INTENSITY_DARK else INTENSITY_LIGHT) * progress
-        shader.setFloatUniform("u_lightPosAndHeight", light.x, light.y, radius, intensity)
-        shader.setFloatUniform("u_lightColorAndAmbient", 1f, 1f, 1f, AMBIENT)
-        shader.setFloatUniform("u_lightingParams", DIFFUSE, radius * LIGHT_HEIGHT_RATIO, NOISE, DITHER)
-        // 与 COUISpotLightEffectDrawable 一致：整层铺 shader，混合交给 Overlay
-        drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Overlay)
+            // 显式给了基准的控件沿用原口径：基准 × 1.5；没给的走 Slider 的固定 500px
+            val end = ((radiusBaseDp?.toPx()?.times(1.5f)) ?: DEFAULT_END_RADIUS_PX) * radiusScale()
+            val start = end * START_RADIUS_RATIO
+            val radius = start + (end - start) * progress +
+                if (releasing) 2f * end * (1f - progress) else 0f
+            // 手势层与绘制层的原点可能不同（玻璃阴影 / padding），夹回自身范围内
+            val raw = positionOverride?.invoke() ?: position(size, positionAnimation.value)
+            val light = Offset(raw.x.coerceIn(0f, size.width), raw.y.coerceIn(0f, size.height))
+            val shader = shader ?: return
+            val intensity = (if (isDark()) INTENSITY_DARK else INTENSITY_LIGHT) * progress
+            shader.setFloatUniform("u_lightPosAndHeight", light.x, light.y, radius, intensity)
+            shader.setFloatUniform("u_lightColorAndAmbient", 1f, 1f, 1f, AMBIENT)
+            shader.setFloatUniform("u_lightingParams", DIFFUSE, radius * LIGHT_HEIGHT_RATIO, NOISE, DITHER)
+            // 与 COUISpotLightEffectDrawable 一致：整层铺 shader，混合交给 Overlay
+            drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Overlay)
+        }
     }
 
     private val shader: GlassRuntimeShader? =
