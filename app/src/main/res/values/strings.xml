@@ -101,7 +101,7 @@
 
     <!-- 致谢 -->
     <string name="thanks_nexioschedule">感谢 NexioSchedule</string>
-    <string name="thanks_nexioschedule_summary">设置页的组件与下拉处理参考了它</string>
+    <string name="thanks_nexioschedule_summary">提供NexioUI和SoftClass组件库</string>
     <string name="open_link_failed">没有可以打开网页的应用</string>
 
     <!-- 检测更新（GitHub Releases） -->
